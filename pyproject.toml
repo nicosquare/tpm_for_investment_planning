@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tpm-for-investment-planning"
+version = "0.1.0"
+description = "Experiments for the TPWRS revision of Tractable Probabilistic Models for Investment Planning"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { file = "LICENSE" }
+dependencies = [
+    "open-energy-lab",
+    "sp-tpm",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4,<9",
+]
+gurobi = [
+    "gurobipy==13.0.2",
+]
+notebook = [
+    "jupyterlab>=4.4,<5",
+    "matplotlib>=3.10,<4",
+]
+
+[tool.uv.sources]
+open-energy-lab = { path = "references/oel", editable = true }
+sp-tpm = { path = "references/oel/packages/sp-tpm", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tpm_for_investment_planning"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--import-mode=importlib"]

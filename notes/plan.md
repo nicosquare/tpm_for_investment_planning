@@ -1,0 +1,153 @@
+# Plan: TPWRS revision of "Tractable Probabilistic Models for Investment Planning"
+
+Working plan for this repo, revised 13 Oct 2026 after the first discussion.
+The revision tracker (Google Doc "TPWRS Revision Plan") stays the source of
+truth for reviewer comments, owners and status; this note records the
+experimental design and the order of work.
+
+## Context
+
+- Paper: arXiv 2511.13888, IEEE Transactions on Power Systems, major revision.
+  Decision 2 Oct 2026; revision due about 1 Dec 2026 (confirm in the portal).
+- Editor's three demands: novelty vs Ref. [40]; a much larger case study with
+  network constraints; quantified approximation errors and the relation
+  between training-data size and decision quality.
+- Library: Open Energy Lab (OEL). Its `planning` package already covers
+  discrete solar-storage studies end to end: configuration grids, adequacy
+  events, sharded study datasets, TPM fitting, MILP assembly/solve and
+  verified solutions (`open_energy_lab/planning/workflow.py`). The `sp-tpm`
+  package (import `tpm`) provides fitting, native queries and exact MILP
+  encodings of sum nodes (max via two-sided big-M with one-hot choice; PWL via
+  DCC equalities), so circuit outputs carry no slack.
+- Methodology to reuse: `tpm_for_sp`, especially
+  `notes/2026-09-19-saa-tpm-experimental-hypotheses.md` (fairness comparisons,
+  information accounting, per-size measurements, claim boundaries).
+- Legacy code (`open-energy-lab/legacy/old_tpm`) is reference only.
+
+## Decisions taken
+
+- **No exact replication.** We rebuild a cleaner experiment on OEL/sp-tpm; the
+  legacy code only provides instance parameters (weather site, costs, design
+  grid, event definition) and lessons.
+- **GEP10/GEP50 become SAA.** In the legacy harness they were random subsets of
+  10/50 of the 150 configurations (`cost_analysis.find_cheapest_valid_config`),
+  not scenario constraints. They are replaced by SAA chance-constrained
+  baselines with K scenarios; K = 10 and 50 are points on an SAA curve.
+- **Case A SAA = counting on the same simulator.** For each configuration,
+  simulate K uncertainty scenarios with the same rule-based controller used
+  for TPM labels; keep configurations with at most floor(eps K) violations;
+  pick the cheapest. At eps = 0.05, K = 10 allows zero violations (scenario-
+  robust), which shows the robust-to-chance-constrained transition as K grows.
+- **Two cases with two roles.** Case A (solar-storage, enumerable) carries the
+  statistical argument: data efficiency, approximation error, decision
+  quality. Case B (network TNEP, not enumerable) carries the computational
+  argument: formulation growth with K vs fixed TPM architecture.
+- **Evidence before figures.** The old figures are not reproduced. Each case
+  first produces a per-run evidence table; figures are designed in a
+  dedicated session on that data.
+
+## Legacy findings to address in the paper
+
+1. The paper's statistical experiment enumerated the 150 configurations and
+   evaluated SPN / SPN-Max / SPN-Piecewise likelihoods; it did not solve MILPs.
+   R4-2 (grid search) is therefore literally true for the old study.
+2. The legacy denominator was the constant log(1/150) (uniform design).
+3. SPN-Max is a lower bound on log-sum-exp, so P-hat(blackout | x) <= P. With
+   the constraint written as P(blackout | x) <= eps this is optimistic, which
+   likely explains "SPN-Max never feasible" (R1-Q4) and contradicts the
+   "conservative bias" sentence. Verify on Case A data.
+4. The "ground truth" (45,000 simulations) has non-negligible sampling error
+   near eps if it is about 300 runs per configuration (95% half-width about
+   0.025 at p = 0.05). Verify the split.
+
+## Theory track (parallel, from week 1)
+
+- Fix the upper/lower bound wording around Eqs. (18)-(20).
+- Denominator: p_X(x) is known by construction (we choose the design
+  distribution), so only the numerator is encoded. Write the constraint on the
+  event where an under-estimate is safe, P(no event | x) >= 1 - eps.
+- General two-circuit case: certified margin. SPN-Max error is at most
+  log(number of induced trees) (bottom-up count); PWL error from segment
+  bounds (exp interpolation over-estimates, log interpolation under-estimates).
+  Report the margin and its cost in conservatism.
+- Log-space linearization of the ratio constraint (R4-1), end-to-end error
+  bound, tone down "exact" (D5), novelty vs [40] table (Theme A).
+
+## Case A: solar-storage on OEL
+
+- **Instance:** legacy parameters as starting point (Abu Dhabi weather,
+  120-minute steps, battery/PV unit costs, 150-configuration grid, blackout
+  event). One scenario = the legacy episode definition (confirm during setup).
+  Fully specify the instance in the paper (R3-2, R4-5: data sources, time
+  resolution, tau).
+- **Truth:** independent Monte Carlo per configuration, frozen before any fit,
+  with extra samples for configurations whose estimate is near eps; report the
+  reference's own confidence intervals. Rename it "reference" (D4).
+- **Methods:**
+  - TPM native SPN (enumeration, exact given the model);
+  - TPM SPN-Max and SPN-PWL MILPs (several PWL resolutions; with and without
+    certified margin);
+  - SAA counting at K in {10, 50, 100, 250, 500, 1000, ...};
+  - discriminative surrogate (logistic regression and/or small ReLU network,
+    embedded in the MILP) for R2-3.
+- **Sweeps:** TPM training size N (nested, replicated datasets), SAA K, and
+  eps in a small set (e.g. 0.01, 0.05, 0.10).
+- **Per-run record** (following `tpm_for_sp`): statistical (native error vs
+  reference, error near eps, false-safe / false-infeasible), compilation
+  (native-to-encoded error, variables/binaries/constraints), decision (true
+  feasibility, cost, regret, optimum recovery), computational (data
+  generation, fitting incl. hyperparameter search, compilation, solve time,
+  gap). Keep uncertainty draws, labelled rows and simulator calls as separate
+  counts; never equate N and K as equal information.
+
+## Case B: network TNEP
+
+- **G1 Garver 6-bus, reduced:** 3 candidate corridors (8 configurations) as a
+  correctness fixture and exact error study (truth by Monte Carlo on all
+  configurations). Not presented as the scale answer.
+- **G2 full Garver TNEP:** 15 corridors, 0-3 additions each (4^15
+  configurations). Dimensionality study over subsets of corridors (D = 3 up
+  to 15 integer decisions) vs enumeration.
+- **G3 IEEE RTS-24 TNEP (stretch):** standard 41-corridor data; answers R4's
+  explicit request.
+- **Operation and labels:** DC power flow with load shedding (LP); label
+  y = 1 if shed > tau. The same LP appears in SAA.
+- **Uncertainty (default, to confirm):** correlated bus loads (multivariate
+  normal around nominal, CV 10-20%) plus one uncertain renewable node, as in
+  the meeting notes. eps = 0.05; tau = 1% of total load.
+- **SAA:** formulation SAA-CC, K copies of the DC-OPF with violation binaries
+  and big-M, solved under the same time budget and hardware as the TPM MILP.
+- **Truth:** out-of-sample Monte Carlo on each returned decision.
+- **Main risk:** whether the SPN learns P(shed | x) over a large decision
+  space from sampled designs. Probe it early (week 2).
+
+## Phases
+
+| Weeks (from 13 Oct) | Work | Answers |
+|---|---|---|
+| 1 | Repo setup; theory track starts; Case A instance spec and truth campaign launched | D3, D4, D5 |
+| 1-2 | Case A methods and sweeps; per-run evidence table | E3, R2-4, R2-8, R3-4, R4-3, R1-Q4 |
+| 2 | Case B feasibility probe on full Garver (crude SPN fit and solve) | De-risk D1 |
+| 3 | Figure session on Case A evidence; G1 Garver reduced | R1-Q4, R4-4, R2-6 |
+| 3-5 | G2 full Garver + SAA-CC formulation; dimensionality study; G3 if time | E2, R2-9, R3-3, R4-2, R1-Q2, R2-5 |
+| 6-7 | Manuscript, response letter, buffer | All |
+
+Request an extension right after the week-2 probe if Case B looks at risk.
+
+## Setup
+
+- uv project, Python 3.12, package `tpm_for_investment_planning` under `src/`.
+- `references/oel` git submodule; depend on OEL and
+  `sp-tpm = { path = "references/oel/packages/sp-tpm" }` (Pyomo, HiGHS,
+  optional Gurobi as groups).
+- Conventions: one branch and small PR per step; tests offline and
+  fixture-backed; long runs detached; truth frozen before fits; every result
+  saved with its config, seed, source revision and OEL revision.
+- New general pieces (SAA baselines, network model) live here first and are
+  promoted to OEL only if they prove general.
+
+## Open items
+
+- Confirm the legacy episode definition and the 45,000-simulation split.
+- Confirm Garver uncertainty model, eps and tau.
+- D6 extension; D7 owners.

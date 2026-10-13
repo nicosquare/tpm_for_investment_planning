@@ -1,0 +1,3 @@
+[submodule "references/oel"]
+	path = references/oel
+	url = git@github.com:nicosquare/open-energy-lab.git
