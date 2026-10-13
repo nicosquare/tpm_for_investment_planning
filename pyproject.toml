@@ -27,8 +27,8 @@ notebook = [
 ]
 
 [tool.uv.sources]
-open-energy-lab = { path = "references/oel", editable = true }
-sp-tpm = { path = "references/oel/packages/sp-tpm", editable = true }
+open-energy-lab = { path = "oel", editable = true }
+sp-tpm = { path = "oel/packages/sp-tpm", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tpm_for_investment_planning"]

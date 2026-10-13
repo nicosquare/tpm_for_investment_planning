@@ -137,14 +137,16 @@ Request an extension right after the week-2 probe if Case B looks at risk.
 ## Setup
 
 - uv project, Python 3.12, package `tpm_for_investment_planning` under `src/`.
-- `references/oel` git submodule; depend on OEL and
-  `sp-tpm = { path = "references/oel/packages/sp-tpm" }` (Pyomo, HiGHS,
-  optional Gurobi as groups).
+- OEL is the `oel/` git submodule, installed editable (`open-energy-lab` and
+  `sp-tpm = { path = "oel/packages/sp-tpm" }`); we import it directly.
+  Extending OEL: change it inside `oel/` on an OEL branch, open an OEL PR,
+  then bump the submodule pointer here. Optional Gurobi as a group.
 - Conventions: one branch and small PR per step; tests offline and
   fixture-backed; long runs detached; truth frozen before fits; every result
   saved with its config, seed, source revision and OEL revision.
-- New general pieces (SAA baselines, network model) live here first and are
-  promoted to OEL only if they prove general.
+- General pieces go straight into OEL (grid import cap, network / DC power
+  flow model, SAA baselines). This repo keeps what is paper-specific:
+  instance configs, campaigns, analysis and figures.
 
 ## Open items
 

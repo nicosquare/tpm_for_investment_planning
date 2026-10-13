@@ -1256,7 +1256,7 @@ wheels = [
 [[package]]
 name = "open-energy-lab"
 version = "0.1.0"
-source = { editable = "references/oel" }
+source = { editable = "oel" }
 dependencies = [
     { name = "highspy" },
     { name = "pandas" },
@@ -1276,7 +1276,7 @@ requires-dist = [
     { name = "pvlib" },
     { name = "pyarrow", specifier = "==25.0.0" },
     { name = "pyomo", specifier = "==6.10.1" },
-    { name = "sp-tpm", editable = "references/oel/packages/sp-tpm" },
+    { name = "sp-tpm", editable = "oel/packages/sp-tpm" },
     { name = "spflow", specifier = "==1.1.0" },
     { name = "timezonefinder" },
 ]
@@ -1784,7 +1784,7 @@ wheels = [
 [[package]]
 name = "sp-tpm"
 version = "0.1.0"
-source = { editable = "references/oel/packages/sp-tpm" }
+source = { editable = "oel/packages/sp-tpm" }
 dependencies = [
     { name = "numpy" },
     { name = "scipy" },
@@ -1968,8 +1968,8 @@ notebook = [
 
 [package.metadata]
 requires-dist = [
-    { name = "open-energy-lab", editable = "references/oel" },
-    { name = "sp-tpm", editable = "references/oel/packages/sp-tpm" },
+    { name = "open-energy-lab", editable = "oel" },
+    { name = "sp-tpm", editable = "oel/packages/sp-tpm" },
 ]
 
 [package.metadata.requires-dev]

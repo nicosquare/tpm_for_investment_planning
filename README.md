@@ -14,6 +14,6 @@ uv sync
 uv run pytest
 ```
 
-OEL is pinned as the `references/oel` submodule; `open-energy-lab` and
+OEL is pinned as the `oel` submodule; `open-energy-lab` and
 `sp-tpm` are installed from it in editable mode. Optional groups: `gurobi`
 (`uv sync --group gurobi`, needs a license) and `notebook`.
