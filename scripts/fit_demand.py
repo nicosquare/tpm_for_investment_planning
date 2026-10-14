@@ -3,9 +3,11 @@
 The load model is legacy old_tpm ``generate_stochastic_load_profile`` and
 ``create_synthetic_load_profile`` (src_py/simulator/common/load.py) with the
 "average_home" profile (src_py/configs/simulation/config.py), applied to each
-local day of the Abu Dhabi TMY as the legacy simulator applied it per episode.
-The legacy load has no cooling split, so all of it is non-thermal demand and
-cooling demand is zero.
+local day of the Abu Dhabi TMY as the legacy simulator applied it per episode,
+is the non-thermal demand. Cooling demand is added on top, proportional to
+cooling degree-hours above 23 C (GCC degree-day base), and scaled so cooling
+electricity is 60% of annual household electricity (Abu Dhabi DoE: 60-70% of
+UAE building consumption) at an air-conditioner COP of 3.
 """
 
 from pathlib import Path
@@ -19,6 +21,11 @@ from fit_weather import DATA_DIR, LATITUDE, LONGITUDE
 
 AVERAGE_HOME = {"base": 0.75, "morning": 0.6, "evening": 1.25, "night": 0.35}
 SEED = 13
+COOLING_BASE_C = 23.0
+COOLING_SHARE = 0.60
+# Electric kW per refrigeration ton (3.517 kW thermal) at COP 3; the study's
+# local-electric cooling configuration must use the same value.
+ELECTRIC_KW_PER_RT = 3.517 / 3.0
 
 
 def legacy_daily_load(hours, temperature, irradiance, rng, *, base, morning, evening, night):
@@ -61,9 +68,13 @@ def main() -> None:
         load[day] = legacy_daily_load(
             hours[day], temperature[day], irradiance[day], rng, **AVERAGE_HOME
         )
+    degree_hours = np.clip(temperature - COOLING_BASE_C, 0.0, None)
+    cooling_electric_kwh = COOLING_SHARE / (1.0 - COOLING_SHARE) * load.sum()
+    cooling_rt = degree_hours * cooling_electric_kwh / (ELECTRIC_KW_PER_RT * degree_hours.sum())
+    assert abs(cooling_rt.sum() * ELECTRIC_KW_PER_RT / (cooling_rt.sum() * ELECTRIC_KW_PER_RT + load.sum()) - COOLING_SHARE) < 1e-9
     artifact = fit_demand_model(
         {
-            "dataset_id": f"legacy-average-home:{weather.dataset_id}:seed-{SEED}",
+            "dataset_id": f"legacy-average-home-cooling:{weather.dataset_id}:seed-{SEED}",
             "timezone_name": weather.timezone_name,
             "time_basis": weather.time_basis,
             "timestep_hours": weather.timestep_hours,
@@ -72,9 +83,14 @@ def main() -> None:
             "canonical_weather_fields": weather_fields,
             "weather_field_series": {f: list(weather.field_series[f]) for f in weather_fields},
             "non_thermal_electric_demand_kw": load.tolist(),
-            "cooling_demand_rt": [0.0] * len(load),
+            "cooling_demand_rt": cooling_rt.tolist(),
             "provenance": {
-                "origin": "legacy old_tpm generate_stochastic_load_profile, average_home",
+                "origin": "legacy old_tpm average_home load plus degree-hour cooling",
+                "cooling_model": {
+                    "base_temperature_c": COOLING_BASE_C,
+                    "annual_cooling_share": COOLING_SHARE,
+                    "electric_kw_per_rt": ELECTRIC_KW_PER_RT,
+                },
                 "legacy_evidence_paths": [
                     "legacy/old_tpm/src_py/simulator/common/load.py",
                     "legacy/old_tpm/src_py/configs/simulation/config.py",
