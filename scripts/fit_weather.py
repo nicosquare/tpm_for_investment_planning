@@ -22,7 +22,7 @@ def main() -> None:
     )
     artifact = fit_weather_dataset(
         dataset,
-        fit_config=WeatherFitConfig(timestep_hours=1.0, notes=("case-a",)),
+        fit_config=WeatherFitConfig(timestep_hours=1.0, notes=("case-a",), monthly=True),
         output_path=DATA_DIR / "abu_dhabi_weather_artifact.json",
     )
     print(artifact.artifact_id, artifact.training_record_summary)
