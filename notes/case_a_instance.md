@@ -94,7 +94,13 @@ manifest sha256 prefix c9943d171a3639fb. Summary with Wilson 95% intervals:
 |---|---|---|---|---|
 | 0.10 | 8 batteries + 45 panels | $72,000 | 0.093 [0.089, 0.098] | 0 |
 | 0.05 | 10 batteries + 45 panels | $86,400 | 0.045 [0.042, 0.048] | 0 |
-| 0.01 | 12 batteries + 65 panels | $107,200 | 0.0094 [0.0081, 0.0108] | 4 (12+60, 12+65, 14+50, 16+45) |
+| 0.01 | 12 batteries + 70 panels | $108,800 | 0.0084 [0.0072, 0.0097] | 3 near-ties after extension: 12+65 (0.0103 [0.0097, 0.0109]), 14+50, 16+45 |
+
+eps = 0.01 extension: `case-a study 80000 data/studies/reference-eps001 --seed 1002
+--batteries 12,14,16 --panels 45,50,60,65` adds 80,000 days to those 12 designs
+(pooled: 100,000 days; `case-a reference data/studies/reference
+data/studies/reference-eps001`). It settles 12+60 as infeasible and moves the
+optimum from 12+65 (P = 0.0094 on 20,000 days, 0.0103 on 100,000) to 12+70.
 
 The 100-day smoke "optimum" (8 + 40) has reference P = 0.112: an example of
 small-sample error. The other pools use seeds other than 1001.
