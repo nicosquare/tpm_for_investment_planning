@@ -82,7 +82,8 @@ def study_request(samples: int, seed: int, batteries=BATTERY_COUNTS, panels=PANE
         ),
         samples_per_configuration=samples,
         horizon_steps=HORIZON_STEPS,
-        batch_size=min(samples, 100),
+        # 1,000-day batches: fewer worker-pool start-ups per study (100 left cores idle).
+        batch_size=min(samples, 1000),
         worker_count=8,
         random_seed=seed,
         adequacy_event=AdequacyEventDefinition("shortfall_ratio", SHORTFALL_TAU),
