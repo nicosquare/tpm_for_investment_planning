@@ -82,6 +82,22 @@ simulation with 8 workers, so 20,000 days x 150 configurations take about
 Removing policy and profile mixing makes P(y = 1 | x) the risk of one
 household with one controller, which is the quantity the paper describes.
 
+## Reference campaign (frozen 15 Oct 2026)
+
+`scripts/case_a_study.py 20000 data/studies/reference 1001`: 20,000 days x 150
+configurations (3,000,000 simulations, 95 min, 1.9 ms each), seed 1001,
+manifest sha256 prefix c9943d171a3639fb. Summary with Wilson 95% intervals:
+`scripts/reference_summary.py data/studies/reference data/studies/reference_summary.csv`.
+
+| eps | Cheapest feasible | Cost | P [95% CI] | Designs with CI containing eps |
+|---|---|---|---|---|
+| 0.10 | 8 batteries + 45 panels | $72,000 | 0.093 [0.089, 0.098] | 0 |
+| 0.05 | 10 batteries + 45 panels | $86,400 | 0.045 [0.042, 0.048] | 0 |
+| 0.01 | 12 batteries + 65 panels | $107,200 | 0.0094 [0.0081, 0.0108] | 4 (12+60, 12+65, 14+50, 16+45) |
+
+The 100-day smoke "optimum" (8 + 40) has reference P = 0.112: an example of
+small-sample error. The other pools use seeds other than 1001.
+
 ## Data pools and truth
 
 All pools use common random draws across configurations and disjoint seeds:
