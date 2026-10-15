@@ -56,19 +56,28 @@ whose empirical estimate passes. The revised paper replaces both with SAA.
   `markov`). With the grid available there is no shortfall, so the legacy
   shortfall mechanism cannot be reproduced as is.
 
-## Proposed instance
+## Instance (as implemented, 14 Oct 2026)
 
-| Item | Proposal |
+Implemented in `scripts/fit_weather.py`, `scripts/fit_demand.py` and
+`scripts/case_a_study.py`; fetched and fitted data live in the ignored `data/`.
+
+| Item | Choice |
 |---|---|
-| Site | Abu Dhabi (24.45 N, 54.38 E), PVGIS TMY, OEL weather artifact fitted at 2-hour steps, versioned in this repo |
-| Episode | 1 day, 12 steps, as legacy |
-| Decisions | 10 battery counts x 15 panel counts of BAT04 and PV01 (150 configurations); cost = catalog price ($7,200 per battery, $320 per panel) |
+| Site | Abu Dhabi, legacy location (24.4314 N, 54.6170 E), PVGIS TMY fetched through OEL's cache |
+| Weather model | OEL monthly weather model (one day-vector Gaussian per month, irradiance capped at the month's observed per-hour maximum; open-energy-lab#55, #56). The all-year model produced days up to 53 C mean and above clear-sky irradiance |
+| Episode | 1 day, 24 hourly steps from local midnight, battery starting at 50% state of charge. Hourly instead of 2-hour: the SPN sees decisions and outcomes, not per-step weather, so step length only affects simulation fidelity. A 0% start made every design fail on hot nights or mornings |
+| Decisions | 2-20 BAT04 batteries in steps of 2 (10-100 kWh) x 10-80 PV01 panels in steps of 5 (4-32 kW): 150 configurations, catalog cost ($7,200 per battery, $320 per panel). Rescaled from legacy 1-10 x 1-15, where no design met eps |
 | Controller | `PVSelfConsumptionController` only; no policy mixing |
-| Household | one profile (legacy "average_home") only; no profile mixing |
-| Shortfall mechanism | grid always available with import capped at 3 kW (legacy value); requires a grid import cap in OEL's dispatch, added to OEL as its own PR |
-| Demand model | OEL demand model fitted to an aligned history synthesized with the legacy load generator (`simulator/common/load.py`, "average_home") on the Abu Dhabi TMY; generator and fit versioned in this repo |
-| Event | shortfall ratio > tau, tau = 0.01 (legacy used any unmet energy; a small positive tau avoids labels driven by numerical noise) |
+| Household | legacy "average_home" as non-thermal load plus degree-hour cooling above 23 C, scaled to 60% of annual electricity at COP 3 (Abu Dhabi DoE: AC is 60-70% of UAE building use). 42-122 kWh/day from cool to hot days, peaks about 8.5 kW |
+| Shortfall mechanism | grid always available, import capped at 3 kW (legacy value; OEL grid import limit, open-energy-lab#54) |
+| Event | shortfall ratio > tau, tau = 0.01 |
 | eps | 0.05 main; 0.01 and 0.10 in the sensitivity sweep |
+
+Smoke run (100 days per configuration, 14 Oct 2026): 74 of 150
+configurations have P(shortfall) <= 0.05; the cheapest is 8 batteries + 40
+panels ($70,400, P = 0.05); the largest design is never short. 2.6 ms per
+simulation with 8 workers, so 20,000 days x 150 configurations take about
+2.2 hours.
 
 Removing policy and profile mixing makes P(y = 1 | x) the risk of one
 household with one controller, which is the quantity the paper describes.
