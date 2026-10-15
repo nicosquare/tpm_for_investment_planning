@@ -1,4 +1,11 @@
-"""Fit the Case A demand artifact from a legacy-generator history on the TMY.
+"""Case A weather and demand models.
+
+Weather: the Abu Dhabi weather artifact, fitted from a cached PVGIS TMY.
+
+Fetches the TMY once (network) into data/weather/, then fits offline from the
+cache. Site is the legacy old_tpm location (src_py/simulator/common/weather.py).
+
+Demand: the demand artifact, fitted from a legacy-generator history on the TMY.
 
 The load model is legacy old_tpm ``generate_stochastic_load_profile`` and
 ``create_synthetic_load_profile`` (src_py/simulator/common/load.py) with the
@@ -10,14 +17,33 @@ electricity is 60% of annual household electricity (Abu Dhabi DoE: 60-70% of
 UAE building consumption) at an air-conditioner COP of 3.
 """
 
-from pathlib import Path
-
 import numpy as np
-
 from open_energy_lab.demand import fit_demand_model
+from open_energy_lab.weather.fit import WeatherFitConfig, fit_weather_dataset
 from open_energy_lab.weather.tmy import load_or_fetch_tmy_dataset
 
-from fit_weather import DATA_DIR, LATITUDE, LONGITUDE
+from . import DATA_DIR
+
+LATITUDE, LONGITUDE = 24.43136953332443, 54.61702659711238
+WEATHER_DIR = DATA_DIR / "weather"
+
+
+def fit_weather() -> None:
+    """Fetch (once) the PVGIS TMY through OEL's cache and fit the monthly weather model."""
+    dataset = load_or_fetch_tmy_dataset(
+        LATITUDE,
+        LONGITUDE,
+        timezone_name="Asia/Dubai",
+        cache_path=WEATHER_DIR / "abu_dhabi_pvgis_tmy.json",
+    )
+    artifact = fit_weather_dataset(
+        dataset,
+        fit_config=WeatherFitConfig(timestep_hours=1.0, notes=("case-a",), monthly=True),
+        output_path=WEATHER_DIR / "abu_dhabi_weather_artifact.json",
+    )
+    print(artifact.artifact_id, artifact.training_record_summary)
+
+
 
 AVERAGE_HOME = {"base": 0.75, "morning": 0.6, "evening": 1.25, "night": 0.35}
 SEED = 13
@@ -43,12 +69,13 @@ def legacy_daily_load(hours, temperature, irradiance, rng, *, base, morning, eve
     return np.clip(np.nan_to_num(load), 0.0, None)
 
 
-def main() -> None:
+def fit_demand() -> None:
+    """Fit the demand model from the legacy load plus degree-hour cooling on the TMY."""
     weather = load_or_fetch_tmy_dataset(
         LATITUDE,
         LONGITUDE,
         timezone_name="Asia/Dubai",
-        cache_path=DATA_DIR / "abu_dhabi_pvgis_tmy.json",
+        cache_path=WEATHER_DIR / "abu_dhabi_pvgis_tmy.json",
         allow_network=False,
     )
     assert weather.timestep_hours == 1.0
@@ -99,10 +126,7 @@ def main() -> None:
                 "weather_dataset_id": weather.dataset_id,
             },
         },
-        output_path=DATA_DIR.parent / "demand" / "abu_dhabi_demand_artifact.json",
+        output_path=DATA_DIR / "demand" / "abu_dhabi_demand_artifact.json",
     )
     print(artifact.artifact_id, artifact.training_record_summary)
 
-
-if __name__ == "__main__":
-    main()

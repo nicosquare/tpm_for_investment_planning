@@ -1,12 +1,11 @@
 """Per-configuration shortfall probability with Wilson 95% intervals.
 
-Usage: reference_summary.py STUDY_DIR[,STUDY_DIR...] OUTPUT_CSV. Several
-studies (independent seeds) are pooled per configuration. Prints, for each eps, the
-designs whose interval contains eps and the cheapest design with p <= eps.
+Several studies (independent seeds) are pooled per configuration. Prints, for
+each eps, the designs whose interval contains eps and the cheapest design with
+p <= eps.
 """
 
 import json
-import sys
 
 import numpy as np
 import pandas as pd
@@ -16,8 +15,7 @@ EPSILONS = (0.01, 0.05, 0.10)
 Z = 1.96
 
 
-def main() -> None:
-    study_dirs, output_csv = sys.argv[1].split(","), sys.argv[2]
+def summarize(study_dirs, output_csv) -> None:
     manifests = [json.load(open(f"{d}/manifest.json"))["metadata"] for d in study_dirs]
     event = manifests[0]["active_event_target"]
     seeds = [m["study_request"]["random_seed"] for m in manifests]
@@ -44,6 +42,3 @@ def main() -> None:
         print(f"eps={eps}: ambiguous={len(ambiguous)} {list(zip(ambiguous.battery_option_id, ambiguous.solar_option_id))}")
         print(f"  cheapest: {best[['battery_option_id', 'solar_option_id', 'cost', 'p', 'lo', 'hi']].to_dict('records')}")
 
-
-if __name__ == "__main__":
-    main()
