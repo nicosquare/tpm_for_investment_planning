@@ -1,7 +1,8 @@
 """TPM fit sweep over training sizes and trials on GPUs claimed as they free up.
 
-The scheduler polls ``nvidia-smi`` and claims up to ``max_gpus`` GPUs that have
-no compute process and almost no memory in use. Each claimed GPU gets one
+The scheduler polls ``nvidia-smi`` and claims up to ``max_gpus`` GPUs whose
+compute processes all belong to the current user (none from anyone else) and
+that have at least ``MIN_FREE_MIB`` free. Each claimed GPU gets one
 long-lived worker that keeps it (CUDA context open) and runs fits back to back
 until no job is left. Jobs are ``OUTPUT_DIR/days-N/trial-T`` folders claimed
 atomically through a ``claim`` file holding the worker's GPU; ``fit.json``
@@ -16,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-FREE_MEMORY_MIB = 500
+MIN_FREE_MIB = 8000
 CORES_PER_WORKER = 3
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")
 
@@ -27,14 +28,20 @@ def job_dirs(output_dir, days, trials) -> list[Path]:
 
 
 def free_gpus() -> list[str]:
-    """UUIDs of GPUs with no compute process and less than FREE_MEMORY_MIB in use."""
+    """UUIDs of GPUs used by no other user and with at least MIN_FREE_MIB free."""
 
     def query(*args):
         result = subprocess.run(["nvidia-smi", *args, "--format=csv,noheader,nounits"], capture_output=True, text=True, check=True)
         return [[field.strip() for field in line.split(",")] for line in result.stdout.strip().splitlines()]
 
-    busy = {row[0] for row in query("--query-compute-apps=gpu_uuid") if row and row[0]}
-    return [uuid for uuid, used in query("--query-gpu=uuid,memory.used") if uuid not in busy and int(used) < FREE_MEMORY_MIB]
+    def owner(pid: str) -> int | None:
+        try:
+            return os.stat(f"/proc/{pid}").st_uid
+        except OSError:  # not visible here: treat as another user's
+            return None
+
+    others = {uuid for uuid, pid in query("--query-compute-apps=gpu_uuid,pid") if owner(pid) != os.getuid()}
+    return [uuid for uuid, free in query("--query-gpu=uuid,memory.free") if uuid not in others and int(free) >= MIN_FREE_MIB]
 
 
 def claim(job: Path, worker: str) -> bool:
@@ -83,7 +90,7 @@ def run_sweep(train_dir, val_dir, output_dir, days, trials, components, *, max_g
         unclaimed = any(not (job / "claim").exists() for job in jobs)
         if unclaimed and len(workers) < max_gpus:
             used_cores = {core for _, worker_cores in workers.values() for core in worker_cores}
-            for uuid in free_gpus()[: max_gpus - len(workers)]:
+            for uuid in [uuid for uuid in free_gpus() if uuid not in workers][: max_gpus - len(workers)]:
                 worker_cores = [core for core in cores if core not in used_cores][:CORES_PER_WORKER]
                 used_cores.update(worker_cores)
                 env = dict(os.environ, CUDA_VISIBLE_DEVICES=uuid, **{name: "1" for name in THREAD_VARIABLES})
