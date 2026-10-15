@@ -58,8 +58,9 @@ whose empirical estimate passes. The revised paper replaces both with SAA.
 
 ## Instance (as implemented, 14 Oct 2026)
 
-Implemented in `scripts/fit_weather.py`, `scripts/fit_demand.py` and
-`scripts/case_a_study.py`; fetched and fitted data live in the ignored `data/`.
+Implemented in the `tpm_for_investment_planning.case_a` package, run as
+`uv run case-a {weather,demand,study,reference,fit}`; fetched and fitted data
+live in the ignored `data/`.
 
 | Item | Choice |
 |---|---|
@@ -84,10 +85,10 @@ household with one controller, which is the quantity the paper describes.
 
 ## Reference campaign (frozen 15 Oct 2026)
 
-`scripts/case_a_study.py 20000 data/studies/reference 1001`: 20,000 days x 150
+`case-a study 20000 data/studies/reference --seed 1001`: 20,000 days x 150
 configurations (3,000,000 simulations, 95 min, 1.9 ms each), seed 1001,
 manifest sha256 prefix c9943d171a3639fb. Summary with Wilson 95% intervals:
-`scripts/reference_summary.py data/studies/reference data/studies/reference_summary.csv`.
+`case-a reference data/studies/reference --output data/studies/reference_summary.csv`.
 
 | eps | Cheapest feasible | Cost | P [95% CI] | Designs with CI containing eps |
 |---|---|---|---|---|

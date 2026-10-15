@@ -3,7 +3,7 @@
 import numpy as np
 import torch
 
-from tpm_for_investment_planning.case_a_tpm import TRAINING, conditional_risk, empirical_risk, fit
+from tpm_for_investment_planning.case_a.model import TRAINING, conditional_risk, empirical_risk, fit
 
 
 def test_fit_recovers_known_configuration_risk():

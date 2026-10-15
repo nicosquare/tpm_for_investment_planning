@@ -7,12 +7,9 @@ falls inside the grid for the cooling-driven household. One-day hourly
 episodes from midnight starting at 50% state of charge, PV self-consumption
 control, grid always available with a 3 kW import cap (legacy value), and
 event shortfall_ratio > 0.01.
-Usage: case_a_study.py SAMPLES OUTPUT_DIR [SEED [BATTERY_COUNTS PANEL_COUNTS]]
-with optional comma-separated counts to restrict the grid (e.g. "12,14" "45,50").
 """
 
 import math
-import sys
 import time
 from pathlib import Path
 
@@ -46,8 +43,8 @@ from open_energy_lab.weather import (
     sample_weather_family,
 )
 
-from fit_demand import ELECTRIC_KW_PER_RT
-from fit_weather import DATA_DIR
+from . import DATA_DIR
+from .inputs import ELECTRIC_KW_PER_RT
 
 HORIZON_STEPS = 24
 BATTERY_UNIT = {"capacity_kwh": 5.0, "power_kw": 3.84, "cost": 7200.0}  # BAT04
@@ -62,7 +59,7 @@ SHORTFALL_TAU = 0.01
 INITIAL_SOC = 0.5
 
 
-def study_request(samples: int, seed: int) -> PlanningStudyRequest:
+def study_request(samples: int, seed: int, batteries=BATTERY_COUNTS, panels=PANEL_COUNTS) -> PlanningStudyRequest:
     one_way = math.sqrt(ROUND_TRIP_EFFICIENCY)
     return PlanningStudyRequest(
         study_id=f"case-a-seed-{seed}",
@@ -77,11 +74,11 @@ def study_request(samples: int, seed: int) -> PlanningStudyRequest:
                 discharge_efficiency=one_way,
                 initial_soc=INITIAL_SOC,
             )
-            for n in BATTERY_COUNTS
+            for n in batteries
         ),
         solar_options=tuple(
             SolarDesignOption(f"pv-{n}", PANEL_UNIT["capacity_kw"] * n, PANEL_UNIT["cost"] * n)
-            for n in PANEL_COUNTS
+            for n in panels
         ),
         samples_per_configuration=samples,
         horizon_steps=HORIZON_STEPS,
@@ -159,20 +156,16 @@ def base_scenario(weather_artifact) -> BatteryLoadPVScenario:
     )
 
 
-def main() -> None:
-    samples, output_dir = int(sys.argv[1]), Path(sys.argv[2])
-    seed = int(sys.argv[3]) if len(sys.argv) > 3 else 13
-    if len(sys.argv) > 5:
-        global BATTERY_COUNTS, PANEL_COUNTS
-        BATTERY_COUNTS = [int(n) for n in sys.argv[4].split(",")]
-        PANEL_COUNTS = [int(n) for n in sys.argv[5].split(",")]
-    weather = load_weather_artifact(DATA_DIR / "abu_dhabi_weather_artifact.json", expected_timestep_hours=1.0)
+def generate(samples: int, output_dir, seed: int = 13, batteries=BATTERY_COUNTS, panels=PANEL_COUNTS) -> None:
+    """Simulate SAMPLES days for every configuration into OUTPUT_DIR (resumable)."""
+    output_dir = Path(output_dir)
+    weather = load_weather_artifact(DATA_DIR / "weather" / "abu_dhabi_weather_artifact.json", expected_timestep_hours=1.0)
     demand = load_demand_artifact(
-        DATA_DIR.parent / "demand" / "abu_dhabi_demand_artifact.json", expected_timestep_hours=1.0
+        DATA_DIR / "demand" / "abu_dhabi_demand_artifact.json", expected_timestep_hours=1.0
     )
     started = time.perf_counter()
     manifest = generate_planning_study_dataset(
-        study_request(samples, seed),
+        study_request(samples, seed, batteries, panels),
         weather_artifact=weather,
         demand_artifact=demand,
         base_scenario_reference=base_scenario(weather),
@@ -190,7 +183,3 @@ def main() -> None:
     )
     elapsed = time.perf_counter() - started
     print(f"{manifest.row_count} rows in {elapsed:.1f} s ({elapsed / manifest.row_count * 1e3:.2f} ms/row)")
-
-
-if __name__ == "__main__":
-    main()

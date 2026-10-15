@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pyarrow.dataset as ds
 import torch
 from tpm import (
@@ -145,3 +147,43 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING):
             validate(update)
     model.load_state_dict(best_state)
     return model, best, history
+
+
+def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128) -> None:
+    """Fit on DAYS days of a training pool (trial 0: first days; t > 0: seeded draw), select on a validation pool.
+
+    Writes risk.csv (per-configuration P(y=1 | x)), fit.json (selected checkpoint,
+    history, timing) and model.pt (state dict).
+    """
+    train_dir, val_dir, out = str(train_dir), str(val_dir), Path(out)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    pool = np.unique(ds.dataset(f"{train_dir}/shards", format="parquet").to_table(columns=["sample_id"])["sample_id"])
+    assert days <= len(pool), f"pool has {len(pool)} days"
+    sample_ids = pool[:days] if trial == 0 else np.random.default_rng(trial).choice(pool, days, replace=False)
+
+    rows, batteries, solars = load_rows(train_dir, sample_ids)
+    val_rows, val_batteries, val_solars = load_rows(val_dir)
+    assert (batteries, solars) == (val_batteries, val_solars), "pools must share the design grid"
+    shape = (len(batteries), len(solars))
+    started = time.perf_counter()
+    model, best, history = fit(
+        rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape
+    )
+    seconds = time.perf_counter() - started
+
+    out.mkdir(parents=True, exist_ok=True)
+    risk = conditional_risk(model, shape)
+    b, s = np.meshgrid(list(batteries), list(solars), indexing="ij")
+    pd.DataFrame(
+        {"battery_option_id": b.ravel(), "solar_option_id": s.ravel(), "tpm_p": risk.ravel()}
+    ).to_csv(out / "risk.csv", index=False)
+    torch.save(model.state_dict(), out / "model.pt")
+    (out / "fit.json").write_text(
+        json.dumps(
+            dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
+                 components=components, device=device, fit_seconds=seconds, selected=best, history=history),
+            indent=1,
+        )
+    )
+    print(f"days={days} trial={trial} K={components} rows={len(rows)} {device} {seconds:.1f}s selected={best}")
+
