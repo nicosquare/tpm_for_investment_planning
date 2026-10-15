@@ -6,7 +6,9 @@ steps of 5, rescaled from the legacy 1-10 x 1-15 so the eps = 0.05 boundary
 falls inside the grid for the cooling-driven household. One-day hourly
 episodes from midnight starting at 50% state of charge, PV self-consumption
 control, grid always available with a 3 kW import cap (legacy value), and
-event shortfall_ratio > 0.01. Usage: case_a_study.py SAMPLES OUTPUT_DIR [SEED]
+event shortfall_ratio > 0.01.
+Usage: case_a_study.py SAMPLES OUTPUT_DIR [SEED [BATTERY_COUNTS PANEL_COUNTS]]
+with optional comma-separated counts to restrict the grid (e.g. "12,14" "45,50").
 """
 
 import math
@@ -160,6 +162,10 @@ def base_scenario(weather_artifact) -> BatteryLoadPVScenario:
 def main() -> None:
     samples, output_dir = int(sys.argv[1]), Path(sys.argv[2])
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 13
+    if len(sys.argv) > 5:
+        global BATTERY_COUNTS, PANEL_COUNTS
+        BATTERY_COUNTS = [int(n) for n in sys.argv[4].split(",")]
+        PANEL_COUNTS = [int(n) for n in sys.argv[5].split(",")]
     weather = load_weather_artifact(DATA_DIR / "abu_dhabi_weather_artifact.json", expected_timestep_hours=1.0)
     demand = load_demand_artifact(
         DATA_DIR.parent / "demand" / "abu_dhabi_demand_artifact.json", expected_timestep_hours=1.0
