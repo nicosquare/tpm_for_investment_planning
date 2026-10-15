@@ -102,23 +102,92 @@ experimental design and the order of work.
 
 ## Case B: network TNEP
 
-- **G1 Garver 6-bus, reduced:** 3 candidate corridors (8 configurations) as a
-  correctness fixture and exact error study (truth by Monte Carlo on all
-  configurations). Not presented as the scale answer.
-- **G2 full Garver TNEP:** 15 corridors, 0-3 additions each (4^15
-  configurations). Dimensionality study over subsets of corridors (D = 3 up
-  to 15 integer decisions) vs enumeration.
-- **G3 IEEE RTS-24 TNEP (stretch):** standard 41-corridor data; answers R4's
-  explicit request.
-- **Operation and labels:** DC power flow with load shedding (LP); label
-  y = 1 if shed > tau. The same LP appears in SAA.
-- **Uncertainty (default, to confirm):** correlated bus loads (multivariate
-  normal around nominal, CV 10-20%) plus one uncertain renewable node, as in
-  the meeting notes. eps = 0.05; tau = 1% of total load.
-- **SAA:** formulation SAA-CC, K copies of the DC-OPF with violation binaries
-  and big-M, solved under the same time budget and hardware as the TPM MILP.
-- **Truth:** out-of-sample Monte Carlo on each returned decision.
-- **Main risk:** whether the SPN learns P(shed | x) over a large decision
+Discussion notes from 15 Oct 2026; items marked (to discuss) are open.
+
+- **Tooling:** OEL's `planning` package is not built for networks. Use PyPSA
+  for the network model and the operational dispatch, `sp-tpm` for the TPM
+  fit and MILP encodings, and this repo (`case_b/`) for the glue. PyPSA has
+  only continuous expansion and no AC-OPF, so SAA-CC is written in Pyomo next
+  to the `sp-tpm` MILP (same solver and hardware). Move pieces to OEL only if
+  they turn out to be general.
+- **Reference paper:** Marecek, Mevissen, Villumsen, "MINLP in Transmission
+  Expansion Planning", PSCC 2016 (arXiv 1603.04375). Deterministic AC TNEP at
+  a single load; its Garver6y instance (3 double circuits 2-6, 3-6, 4-6;
+  8 configurations) shows DC, PWL and AC models choosing different lines,
+  and exact methods scaling badly (lift-and-branch-and-bound: 15 subproblems
+  in 59,873 s on 6 buses). It notes the stochastic extension as future work;
+  we take the chance-constrained direction. Its nominal DC costs (Table III)
+  are a sanity fixture, though its data are a modified Garver.
+- **Garver data source:** Romero, Monticelli, Garcia, Haffner, IEE Proc.
+  GTD 149(1), 2002, Tables 1-2 (from Garver, IEEE Trans. PAS 89(7), 1970).
+  Published variants differ (ratings, generator limits, even 670 MW demand),
+  so we pin Romero's table in a case file and state it fully in the paper.
+  - Load (MW): bus 1 80, bus 2 240, bus 3 40, bus 4 160, bus 5 240, bus 6 0;
+    760 total. 100 MVA base.
+  - Generators at buses 1, 3, 6: maximum 150 / 360 / 600 MW; fixed
+    no-redispatch levels 50 / 165 / 545 MW (sum 760).
+  - Existing lines 1-2, 1-4, 1-5, 2-3, 2-4, 3-5; bus 6 starts isolated.
+    Candidates used below: 2-6 and 4-6 (x 0.30, 100 MW, cost 30), 3-5 (x 0.20,
+    100 MW, cost 20), 2-5 (x 0.31, 100 MW, cost 31), 5-6 (x 0.61, 78 MW,
+    cost 61). Costs in 10^3 US$.
+- **Known optima (Romero Tables 5-6, checked with a DC flow on 15 Oct):**
+  - Without redispatch (generation fixed at 50/165/545): cost 200. Bus 6 must
+    export 545 MW, so 6 circuits on 2-6/4-6 (180) plus one 20-cost circuit.
+    Of the five 200-cost transport-model plans, only 4x 2-6 + 2x 4-6 + 1x 3-5
+    is DC-feasible; the others overload 2-6, 4-6 or 3-5 because flows split
+    by reactance.
+  - With redispatch (generation free in [0, max], which is what our OPF
+    does): cost 110. Buses 1 and 3 give at most 510 MW, so bus 6 must export
+    at least 250 MW, i.e. 3 circuits. 3x 4-6 + 1x 3-5 is DC-feasible
+    (dispatch 150 / 311 / 299 MW) but has about zero margin into bus 2
+    (2-3 at 99/100, 2-4 at 100/100, 4-6 at 299/300). Nearby plans fail
+    (3x 4-6 alone, 3x 2-6 + 3-5, 2x 4-6 + 2-6 + 3-5). Romero gives only the
+    cost; uniqueness of this plan is not checked.
+  - Consequence: load uncertainty will break the 110 plan, so the chance
+    constraint must buy margin, likely via 2-6 (feeds bus 2 directly).
+- **G1, exact study:** our own candidate set of about 8 circuits (2^8 = 256
+  configurations), not inherited from another study. Small enough for a full
+  Monte Carlo reference on every configuration (about 256 x 2,000 small LPs),
+  large enough that the TPM must generalise from sampled designs. Proposal
+  (to discuss): 3x 4-6, 2x 2-6, 1x 3-5, 1x 2-5, 1x 5-6. Parallel circuits are
+  interchangeable, so 256 binary vectors give only 96 distinct networks;
+  alternative (to discuss): integer counts per corridor, e.g. 4-6 and 2-6 in
+  0-3, 3-5, 2-5, 3-6, 5-6 in 0-1, which gives exactly 256 networks. The
+  3-candidate Garver6y set becomes a small correctness fixture.
+- **Scale answer:** G1 alone looks like a second toy case to reviewers. G2
+  grows the Garver candidate set (8, 12, 15+ circuits) past the point where
+  enumeration and SAA-CC get expensive while the TPM MILP keeps a fixed size.
+  **G3 IEEE RTS-24 TNEP** (standard 41-corridor data) answers R4's explicit
+  request; there, truth is out-of-sample Monte Carlo on returned decisions.
+- **Data generation:** each sample is an expansion configuration y and an
+  operating realisation xi (bus demands, wind). Build the PyPSA network for
+  y, apply xi, solve a DC dispatch with high-cost load shedding at each
+  demand bus. Record unserved energy U(y, xi) = sum of shed and the label
+  A = 1[U > delta]; store (y, xi, U, A), optionally line loadings. The target
+  is P(A = 1 | y) <= eps in the expansion problem.
+  - Speed: with no storage or ramping, snapshots are independent, so one
+    PyPSA solve per configuration with K snapshots gives K scenarios. If
+    model building still dominates, build with PyPSA and re-solve the LP with
+    `highspy`, changing only the loads.
+  - Design distribution p(y) is ours, so only the numerator is encoded.
+    Start uniform; compare budget-stratified sampling. Count every simulator
+    call (information accounting as in `tpm_for_sp`).
+- **Uncertainty (to confirm):** correlated bus loads (multivariate normal
+  around nominal, CV 10-20%) plus wind at one node. Calibrate on all G1
+  configurations so the true P(A | y) spans [0, 1] with several cheap
+  configurations near eps. eps = 0.05; delta = 1% of total load.
+- **Objective:** investment cost subject to the chance constraint (to
+  discuss; the reference paper also includes operating cost, which would
+  need a second surrogate).
+- **SAA:** SAA-CC, K copies of the DC-OPF with violation binaries and big-M on
+  candidate circuits, same time budget and hardware as the TPM MILP.
+  Headline figure idea: solve time vs K for SAA-CC against the fixed TPM
+  MILP, with out-of-sample violation probability for both.
+- **AC labels (stretch):** the TPM only consumes labels, so an AC simulator
+  (pandapower or PowerModels, since PyPSA has no AC-OPF) would leave the MILP
+  unchanged while SAA-CC over AC is a K-fold MINLP. Nonconvex AC-OPF gives
+  local solutions, so labels may be noisy.
+- **Main risk:** whether the SPN learns P(shed | y) over a large decision
   space from sampled designs. Probe it early (week 2).
 
 ## Phases
@@ -128,7 +197,7 @@ experimental design and the order of work.
 | 1 | Repo setup; theory track starts; Case A instance spec and truth campaign launched | D3, D4, D5 |
 | 1-2 | Case A methods and sweeps; per-run evidence table | E3, R2-4, R2-8, R3-4, R4-3, R1-Q4 |
 | 2 | Case B feasibility probe on full Garver (crude SPN fit and solve) | De-risk D1 |
-| 3 | Figure session on Case A evidence; G1 Garver reduced | R1-Q4, R4-4, R2-6 |
+| 3 | Figure session on Case A evidence; G1 Garver 8-candidate exact study | R1-Q4, R4-4, R2-6 |
 | 3-5 | G2 full Garver + SAA-CC formulation; dimensionality study; G3 if time | E2, R2-9, R3-3, R4-2, R1-Q2, R2-5 |
 | 6-7 | Manuscript, response letter, buffer | All |
 
@@ -144,12 +213,14 @@ Request an extension right after the week-2 probe if Case B looks at risk.
 - Conventions: one branch and small PR per step; tests offline and
   fixture-backed; long runs detached; truth frozen before fits; every result
   saved with its config, seed, source revision and OEL revision.
-- General pieces go straight into OEL (grid import cap, network / DC power
-  flow model, SAA baselines). This repo keeps what is paper-specific:
+- General pieces go straight into OEL (grid import cap, SAA baselines). The
+  Case B network model uses PyPSA in this repo (see Case B). This repo keeps what is paper-specific:
   instance configs, campaigns, analysis and figures.
 
 ## Open items
 
 - Confirm the legacy episode definition and the 45,000-simulation split.
-- Confirm Garver uncertainty model, eps and tau.
+- Confirm Garver uncertainty model, eps and delta.
+- Case B: candidate set and encoding (binary vs counts per corridor);
+  objective (investment only?).
 - D6 extension; D7 owners.
