@@ -111,3 +111,27 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
         result["milp"] = dict(battery_option_id=batteries[b], solar_option_id=solars[s], cost=milp.ObjVal,
                               exact_p=float(exact[b, s]), pwl_p=float(pwl[b, s]))
     return result
+
+
+def _solve_and_save(fit_dir: str, eps: float, threads: int) -> str:
+    result = solve(fit_dir, eps, threads=threads)
+    (Path(fit_dir) / f"milp-eps{eps:g}.json").write_text(json.dumps(result, indent=1))
+    return f"{fit_dir} eps={eps:g} status={result['status']} {result['solve_seconds']:.0f}s"
+
+
+def solve_pending(sweep_dir, epsilons, *, workers: int = 3, threads: int = 3) -> None:
+    """Solve every (fit, eps) MILP of a sweep without a result yet, ``workers`` at a time."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    tasks = [
+        (str(fit.parent), eps)
+        for fit in sorted(Path(sweep_dir).glob("days-*/trial-*/fit.json"))
+        for eps in epsilons
+        if not (fit.parent / f"milp-eps{eps:g}.json").exists()
+    ]
+    print(f"{len(tasks)} MILPs to solve", flush=True)
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+        for done in as_completed([pool.submit(_solve_and_save, f, e, threads) for f, e in tasks]):
+            print(done.result(), flush=True)
+

@@ -1,0 +1,65 @@
+"""Score a sweep against the frozen reference: TPM (via its MILP) and SAA on the same days.
+
+One row per (days, trial, eps, method) with the chosen design, its reference
+risk, whether it truly meets eps, and its cost gap to the reference optimum
+(cheapest design with reference p <= eps). TPM rows also carry the risk error
+over all designs. Writes ``evaluation.csv`` in the sweep folder.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from .model import training_days
+from .saa import EventTable
+
+KEY = ["battery_option_id", "solar_option_id"]
+
+
+def evaluate(sweep_dir, train_dir, reference_csv, epsilons) -> pd.DataFrame:
+    reference = pd.read_csv(reference_csv).set_index(KEY)
+    optimum = {eps: reference[reference.p <= eps].cost.min() for eps in epsilons}
+    events = EventTable(train_dir)
+    rows = []
+    for fit in sorted(Path(sweep_dir).glob("days-*/trial-*/fit.json")):
+        folder, meta = fit.parent, json.loads(fit.read_text())
+        days, trial = meta["days"], meta["trial"]
+        risk = pd.read_csv(folder / "risk.csv").set_index(KEY).join(reference)
+        error = (risk.tpm_p - risk.p).abs()
+        decisions = {"saa": {eps: events.decide(training_days(train_dir, days, trial), eps) for eps in epsilons}}
+        decisions["tpm"] = {}
+        for eps in epsilons:
+            path = folder / f"milp-eps{eps:g}.json"
+            if path.exists():
+                result = json.loads(path.read_text())
+                decisions["tpm"][eps] = result.get("milp")
+        for method, chosen in decisions.items():
+            for eps, choice in chosen.items():
+                row = dict(days=days, trial=trial, eps=eps, method=method, ref_mae=error.mean() if method == "tpm" else None,
+                           false_safe=int(((risk.tpm_p <= eps) & (risk.p > eps)).sum()) if method == "tpm" else None,
+                           false_infeasible=int(((risk.tpm_p > eps) & (risk.p <= eps)).sum()) if method == "tpm" else None)
+                if choice is None:
+                    row.update(status="no feasible design")
+                else:
+                    design = (choice["battery_option_id"], choice["solar_option_id"])
+                    p = reference.loc[design].p
+                    row.update(status="ok", design=f"{design[0][4:]}+{design[1][3:]}", cost=choice["cost"], ref_p=p,
+                               feasible=bool(p <= eps), cost_gap=choice["cost"] / optimum[eps] - 1)
+                rows.append(row)
+    table = pd.DataFrame(rows).sort_values(["eps", "method", "days", "trial"])
+    table.to_csv(Path(sweep_dir) / "evaluation.csv", index=False)
+    return table
+
+
+def summary(table: pd.DataFrame) -> pd.DataFrame:
+    """Per (eps, method, days): trials, share with a design, truly feasible share, mean cost gap, mean risk error."""
+    return table.groupby(["eps", "method", "days"]).agg(
+        trials=("trial", "nunique"),
+        decided=("status", lambda s: (s == "ok").mean()),
+        feasible=("feasible", lambda s: s.fillna(False).astype(bool).mean()),
+        mean_gap=("cost_gap", "mean"),
+        ref_mae=("ref_mae", "mean"),
+    ).round(4)
