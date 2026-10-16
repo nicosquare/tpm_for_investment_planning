@@ -40,8 +40,9 @@ experimental design and the order of work.
   robust), which shows the robust-to-chance-constrained transition as K grows.
 - **Two cases with two roles.** Case A (solar-storage, enumerable) carries the
   statistical argument: data efficiency, approximation error, decision
-  quality. Case B (network TNEP, not enumerable) carries the computational
-  argument: formulation growth with K vs fixed TPM architecture.
+  quality. Case B (network TNEP) carries the computational argument: formulation
+  growth with K vs fixed TPM architecture. Its first instance (G1, 96
+  configurations) is still enumerable, for exact truth; G2/G3 are not.
 - **Evidence before figures.** The old figures are not reproduced. Each case
   first produces a per-run evidence table; figures are designed in a
   dedicated session on that data.
@@ -64,8 +65,12 @@ experimental design and the order of work.
 
 - Fix the upper/lower bound wording around Eqs. (18)-(20).
 - Denominator: p_X(x) is known by construction (we choose the design
-  distribution), so only the numerator is encoded. Write the constraint on the
-  event where an under-estimate is safe, P(no event | x) >= 1 - eps.
+  distribution), so the numerator alone would suffice. Note: Case A as built
+  fits the joint and encodes both the fitted numerator and denominator
+  (`case_a/model.py` `conditional_risk`, `case_a/milp.py` log-ratio); a
+  known-denominator variant is an ablation, not implemented. Write the
+  constraint on the event where an under-estimate is safe,
+  P(no event | x) >= 1 - eps.
 - General two-circuit case: certified margin. SPN-Max error is at most
   log(number of induced trees) (bottom-up count); PWL error from segment
   bounds (exp interpolation over-estimates, log interpolation under-estimates).
@@ -102,24 +107,36 @@ experimental design and the order of work.
 
 ## Case B: network TNEP
 
-- **G1 Garver 6-bus, reduced:** 3 candidate corridors (8 configurations) as a
-  correctness fixture and exact error study (truth by Monte Carlo on all
-  configurations). Not presented as the scale answer.
-- **G2 full Garver TNEP:** 15 corridors, 0-3 additions each (4^15
-  configurations). Dimensionality study over subsets of corridors (D = 3 up
-  to 15 integer decisions) vs enumeration.
-- **G3 IEEE RTS-24 TNEP (stretch):** standard 41-corridor data; answers R4's
-  explicit request.
-- **Operation and labels:** DC power flow with load shedding (LP); label
-  y = 1 if shed > tau. The same LP appears in SAA.
-- **Uncertainty (default, to confirm):** correlated bus loads (multivariate
-  normal around nominal, CV 10-20%) plus one uncertain renewable node, as in
-  the meeting notes. eps = 0.05; tau = 1% of total load.
-- **SAA:** formulation SAA-CC, K copies of the DC-OPF with violation binaries
-  and big-M, solved under the same time budget and hardware as the TPM MILP.
-- **Truth:** out-of-sample Monte Carlo on each returned decision.
-- **Main risk:** whether the SPN learns P(shed | x) over a large decision
-  space from sampled designs. Probe it early (week 2).
+The instance, its calibration and the reasons for each choice are in
+`notes/case_b_instance.md`. In short:
+
+- **Problem:** cheapest set of transmission circuits on Garver's 6-bus system
+  (Romero 2002 data) such that P(failure day | circuits) <= eps, where a
+  failure day sheds more than 0.1% of its demand. Investment cost only.
+- **Instance (G1, calibrated 16 Oct):** stylised north-south case after
+  Germany. Bus 6 is a north hub with 300 MW firm + 400 MW wind; 8 candidate
+  circuits on 5 corridors, counted per corridor (96 configurations). One
+  scenario is one real weather day at Husum 2005-2023 (PVGIS hourly ERA5),
+  which sets wind and per-bus demand (buildings + heating + industry).
+  eps 0.05 / 0.01 / 0.005 give optimal plans of cost 80 / 110 / 140.
+- **Tools:** PyPSA (DC dispatch with load shedding), `sp-tpm` (TPM and MILP),
+  SAA-CC in Pyomo; code in `src/tpm_for_investment_planning/case_b/`.
+- **Steps:** G1 exact study (96 configurations, full reference); G2 larger
+  Garver candidate sets (12, 15+ circuits) for the scaling argument; G3 IEEE
+  RTS-24 if time allows (reviewer 4).
+- **Reference paper:** Marecek, Mevissen, Villumsen, PSCC 2016 (arXiv
+  1603.04375): deterministic AC TNEP; DC, PWL and AC models pick different
+  lines, and exact AC methods scale badly. It leaves the stochastic extension
+  open; we take the chance-constrained direction.
+- **Physics staging:** DC labels first; decide on AC after stage 1. The TPM
+  only consumes labels, so an AC simulator (pandapower, PowerModels or Pyomo
+  + Ipopt) would leave the MILP unchanged, while SAA-CC over AC becomes a
+  K-fold MINLP. AC needs extra data (R, Q loads, voltage and Q limits) and
+  gives local solutions.
+- **Headline figure idea:** solve time vs K for SAA-CC against the fixed TPM
+  MILP, with true violation probability for both.
+- **Main risk:** whether the TPM learns P(failure day | n) from sampled days;
+  probe step 4.
 
 ## Phases
 
@@ -127,8 +144,8 @@ experimental design and the order of work.
 |---|---|---|
 | 1 | Repo setup; theory track starts; Case A instance spec and truth campaign launched | D3, D4, D5 |
 | 1-2 | Case A methods and sweeps; per-run evidence table | E3, R2-4, R2-8, R3-4, R4-3, R1-Q4 |
-| 2 | Case B feasibility probe on full Garver (crude SPN fit and solve) | De-risk D1 |
-| 3 | Figure session on Case A evidence; G1 Garver reduced | R1-Q4, R4-4, R2-6 |
+| 2 | Case B probe on Garver G1: network, speed, calibration (done 16 Oct); crude TPM fit | De-risk D1 |
+| 3 | Figure session on Case A evidence; G1 Garver 8-candidate exact study | R1-Q4, R4-4, R2-6 |
 | 3-5 | G2 full Garver + SAA-CC formulation; dimensionality study; G3 if time | E2, R2-9, R3-3, R4-2, R1-Q2, R2-5 |
 | 6-7 | Manuscript, response letter, buffer | All |
 
@@ -144,12 +161,13 @@ Request an extension right after the week-2 probe if Case B looks at risk.
 - Conventions: one branch and small PR per step; tests offline and
   fixture-backed; long runs detached; truth frozen before fits; every result
   saved with its config, seed, source revision and OEL revision.
-- General pieces go straight into OEL (grid import cap, network / DC power
-  flow model, SAA baselines). This repo keeps what is paper-specific:
+- General pieces go straight into OEL (grid import cap, SAA baselines). The
+  Case B network model uses PyPSA in this repo (see Case B). This repo keeps what is paper-specific:
   instance configs, campaigns, analysis and figures.
 
 ## Open items
 
 - Confirm the legacy episode definition and the 45,000-simulation split.
-- Confirm Garver uncertainty model, eps and tau.
+- Case B: see open items in `notes/case_b_instance.md` (next: probe step 4,
+  crude TPM fit on sampled days).
 - D6 extension; D7 owners.

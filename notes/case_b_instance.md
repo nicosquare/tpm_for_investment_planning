@@ -1,0 +1,247 @@
+# Case B instance: chance-constrained transmission expansion on Garver's 6-bus system
+
+Spec as of 16 Oct 2026. Defines the Case B instance from `notes/plan.md`:
+what it is for, the network, what we decide, what is uncertain, how it was
+calibrated, and why each choice was made. Code: `tpm_for_investment_planning.case_b`
+(branch `study/case-b-probe`, PR #14); data in the git-ignored `data/`.
+
+## In one paragraph
+
+A planner decides which transmission circuits to build on a small, standard
+network (Garver's 6-bus system). Weather is uncertain: wind output and
+heating demand change from day to day. The planner wants the cheapest set of
+circuits such that, on at most a fraction eps of days, the network cannot
+serve the demand (load must be shed). We learn P(shed | circuits built) with a
+tractable probabilistic model (TPM) from simulated days and embed it in a
+MILP, and compare with the sample-average approximation (SAA) of the same
+chance constraint.
+
+## Role in the paper
+
+Case A (solar-storage) carries the statistical argument: data efficiency,
+approximation error, decision quality. Case B carries the network and
+computational argument the editor asked for: with network constraints, the
+SAA formulation grows with the number of scenarios K (one DC power-flow copy
+per scenario, with big-M on every candidate circuit), while the TPM MILP keeps
+a fixed size. Case B goes in three steps:
+
+| Step | Instance | Purpose |
+|---|---|---|
+| G1 (this note) | Garver, 8 candidate circuits, 96 configurations | Exact study: every configuration can be simulated, so the true P(failure day \| n) is known |
+| G2 | Garver with more candidates (12, 15+ circuits) | Scale: past the point where enumeration and SAA get expensive |
+| G3 (stretch) | IEEE RTS-24 | Standard larger system, requested by reviewer 4 |
+
+## The network
+
+Data from Romero et al. 2002 (Tables 1-2), the standard tabulation of
+Garver's 1970 system. Published variants differ (line ratings, generator
+limits, even total demand), so we pin Romero's table and state it in full.
+
+We read the system as a stylised north-south case, inspired by Germany: a
+generation hub in the north (bus 6, wind-rich) and the load and the
+conventional plants in the south (buses 1-5). Only the shape comes from
+Germany; all sizes are Garver's.
+
+```
+NORTH   [6]  300 MW firm + 400 MW wind, no load, no lines today
+         |    \       \
+        2-6   4-6     5-6          <- candidate north-south corridors
+         |      \       \
+SOUTH   [2]-----[4]     [5]        loads 240 / 160 / 240 MW (design peak)
+         |  \    |     / |
+        [3]  \--[1]---/  |         bus 1: 150 MW generator, 80 MW load
+         \_______________/         bus 3: 360 MW generator, 40 MW load
+              3-5
+existing lines (one circuit each): 1-2, 1-4, 1-5, 2-3, 2-4, 3-5
+```
+
+Key facts that drive the problem:
+
+- The south has at most 150 + 360 = 510 MW of generation against a 760 MW
+  design peak, so bus 6 must be connected and must export.
+- Each new 2-6 or 4-6 circuit carries up to 100 MW. The number of circuits out
+  of bus 6 caps what the north can send south.
+- Bus 3 can export only 200 MW over the existing 2-3 and 3-5 lines; a second
+  3-5 circuit lets it export more.
+
+Sanity checks against Romero (tests in `tests/test_case_b_garver.py`):
+without uncertainty, a plan at Romero's optimal redispatch cost (3x 4-6 + 1x
+3-5, cost 110; Romero gives only the cost) sheds nothing and its cheaper
+neighbours shed; without
+redispatch only Romero's plan 1 (4x 2-6 + 2x 4-6 + 3-5, cost 200) has no
+overloads.
+
+## What we decide
+
+The decision n = (n_46, n_26, n_35, n_25, n_56) is how many circuits to
+add on each candidate corridor; n_ij is the number of new circuits between
+buses i and j, as in Romero et al. and the TNEP literature on Garver. The
+investment cost is sum c_ij n_ij. We avoid y (the event label in Case A) and
+Marecek's o_ij (binary, and o_ij = 1 there means a circuit is not available).
+
+| Corridor | Options for n_ij (circuits that can be added) | Cost per circuit (10^3 US$) | Rating per circuit | Role |
+|---|---|---|---|---|
+| 4-6 | 0-3 | 30 | 100 MW | Cheapest north-south route; the known cost-110 plan uses three |
+| 2-6 | 0-2 | 30 | 100 MW | Same cost, reaches bus 2 (largest load) directly |
+| 3-5 | 0-1 | 20 | 100 MW | Relieves the existing bottleneck out of bus 3 |
+| 2-5 | 0-1 | 31 | 100 MW | Link between the two 240 MW load buses |
+| 5-6 | 0-1 | 61 | 78 MW | Expensive direct route; usually not worth it |
+
+The options differ per corridor because we chose them for this study, not
+because Garver imposes them (Garver allows more circuits per corridor; larger
+limits are what G2 explores). More options go where the decision matters:
+4-6 can take up to three new circuits (the cheapest north-south route, and
+the known cost-110 plan uses three), 2-6 up to two (the second north-south
+route), and the three remaining corridors either one or none (single
+reinforcements, or routes that are usually not worth building).
+
+That is 4 x 3 x 2 x 2 x 2 = 96 configurations. We describe each corridor by
+its circuit count rather than one yes/no per circuit: parallel circuits are
+identical, so yes/no variables would give 256 vectors for only 96 different
+networks. The objective is investment cost only:
+
+    minimise  investment cost(n)   subject to   P(failure day | n) <= eps
+
+## What is uncertain: one real day of weather
+
+One scenario is one day (24 hours). Days come from real hourly weather at
+Husum, North Frisia (54.49 N, 9.05 E), 2005-2023: PVGIS hourly ERA5 data,
+6,938 complete days, sampled over the whole year. Each day sets:
+
+- **Wind at bus 6:** 10 m wind speed scaled to 100 m hub height and passed
+  through a generic turbine curve (cut-in 3, rated 12, cut-out 25 m/s), times
+  400 MW of wind capacity.
+- **Demand at each load bus:** buildings plus industry.
+  - Buildings: a residential/commercial mix that differs per bus (commercial
+    share: bus 1 50%, bus 2 70%, bus 3 0%, bus 4 50%, bus 5 30%), plus
+    electric heating that grows below 15 C and makes up 35% of building
+    energy (a high-electrification future).
+  - Industry: flat, 40% of each bus's energy.
+  - A small independent daily factor per bus (3%).
+  - Scaling: each bus's 99th-percentile daily peak equals its Garver load, so
+    the coldest days exceed the design peak.
+
+Why this matters: cold winter days in northern Germany are often calm
+("Dunkelflaute"). In the data, 68% of the coldest winter days have very
+little wind (vs 42% of all winter days), and the top 5% of demand days fall
+81% in Dec-Feb with about 40% less wind than usual. Demand is high exactly when the
+north has the least to send.
+
+| Weather and demand facts (6,938 days) | Value |
+|---|---|
+| Wind capacity factor, January vs August | 0.26 vs 0.11 |
+| Winter correlation, daily temperature vs wind output | +0.51 (cold days are calm) |
+| System demand: mean / highest hour | 449 / 925 MW (design peak 760 MW) |
+| Days whose peak exceeds 90% of 760 MW | 5.7% |
+
+## When does a day count as a failure
+
+For each day and configuration we solve a DC dispatch (PyPSA, HiGHS):
+generators run anywhere between zero and their maximum (redispatch), line
+limits hold, and load is shed only as a last resort. A day is a **failure** if
+
+    shed energy over the day / demand energy over the day  >  tau = 0.1%
+
+(about 11 MWh on an average day), mirroring Case A's shortfall ratio. eps =
+0.05 is the main setting, with 0.01 and 0.005 as a sweep.
+
+## Calibration (probe, 16 Oct 2026)
+
+Before any learning, the instance must give a meaningful decision: some plans
+clearly unsafe, some safe, cheap ones near eps, and no shedding that no
+network could prevent. We simulated all 96 configurations on 500 random days
+for three splits of bus 6 (firm thermal + wind: 200 + 600, 300 + 400,
+400 + 300 MW) and three thresholds tau (0, 0.1%, 1%).
+
+Chosen: **300 MW firm + 400 MW wind, tau = 0.1%.** Reliability rises in clear
+steps with the number of circuits out of bus 6:
+
+| Circuits out of bus 6 (plus 1x 3-5) | Example plan | Cost | P(failure day) |
+|---|---|---|---|
+| 2 | 2x 2-6 | 80 | 0.042 |
+| 2 | 1x 4-6 + 1x 2-6 | 80 | 0.096 |
+| 3 | 3x 4-6, or 2x 4-6 + 1x 2-6 | 110 | 0.008 |
+| 4 | 2x 4-6 + 2x 2-6 | 140 | 0.002 |
+
+What this gives the study:
+
+- **Different eps, different answers:** eps 0.05 / 0.01 / 0.005 give optimal
+  plans of cost 80 / 110 / 140.
+- **A close call at eps = 0.05:** the cheapest plan sits at 0.042. With 500
+  days the uncertainty is about +-0.009, so the reference must use many more
+  days near eps, and small-K SAA can easily get it wrong.
+- **Topology matters, not just the count:** at the same cost, 2x 2-6 is
+  twice as safe as 1x 4-6 + 1x 2-6.
+- **No unavoidable floor:** shedding that no plan prevents happens on at most
+  0.4% of days.
+
+Rejected splits: with 200 MW firm, most plans plateau at P 0.03-0.06 (calm
+cold days need more than bus 6 can deliver), so feasibility near eps is
+decided by noise; 400 MW firm behaves like 300 MW but wind matters less.
+Rejected thresholds: tau = 0 counts negligible shedding; tau = 1% makes the
+cheapest plan look comfortably safe (0.014).
+
+## How data are generated and methods compared
+
+- **Simulation:** each sampled day is simulated on all 96 configurations
+  (common random days, as in Case A). One PyPSA solve covers many days,
+  because hours are independent (no storage): about 2.8 ms per simulated
+  hour, so 96 configurations x 500 days take about 8 minutes on 10 cores.
+- **Reference (truth):** about 2,000 days per configuration, plus extra days
+  (up to all 6,938) for configurations near eps; frozen before any fit.
+- **TPM:** fitted on (configuration, failure) rows from sampled days, as in
+  Case A (joint model, fitted numerator and denominator, `sp-tpm` MILP
+  encoding).
+- **SAA baseline:** K days, one DC power-flow copy each, with big-M on every
+  candidate circuit and a binary per day; same time budget and hardware.
+- **Reported:** true feasibility and cost of each returned plan against the
+  reference, solve time and formulation size vs K, and information used
+  (days, simulator calls), as in Case A.
+
+## Decision log
+
+| Decision | Choice | Why | Alternatives considered |
+|---|---|---|---|
+| Tools | PyPSA for network and dispatch, `sp-tpm` for TPM and MILP, SAA in Pyomo; code in `case_b/` | OEL's planning package has no networks; PyPSA is a standard, credible library; SAA next to the TPM MILP shares solver and hardware | OEL only; own power-flow code only |
+| Physics | DC power flow first; AC decided after stage 1 | DC is fast and checkable against Romero; the TPM only needs labels, so AC can be swapped in later without changing the MILP | AC from the start (nonconvex, slow, noisier labels) |
+| Network data | Romero 2002 tables | The standard source; published variants disagree | Marecek's modified Garver (kept only as a small fixture) |
+| Candidate set | 8 circuits on 5 corridors, 96 configurations | Small enough for exact truth, large enough that the model must generalise | Inheriting 45 candidates from another study; 3 candidates (trivial) |
+| Encoding | Circuit count per corridor | No duplicate networks; supported by `sp-tpm` categorical variables | One yes/no per circuit (256 vectors, 96 networks) |
+| Objective | Investment cost only | Same structure as Case A; one model is enough | Investment + operating cost (needs a second model) |
+| Scenario | One real weather day | Weather drives the risk; days keep the cold-calm link | Single peak-hour snapshots |
+| Weather source | Real PVGIS hourly ERA5 days, Husum 2005-2023 | OEL's model fitted on a typical year lost seasonality and split samples into two wind regimes | OEL fitted model; resampling the 365 typical-year days |
+| Wind location | Bus 6 (north hub), replacing part of its thermal | Makes the north-south export depend on the weather | Bus 3 (earlier idea); bus 6 without reducing thermal (wind would only be curtailed) |
+| Demand | Built per bus from each day's weather: building mix + heating + flat industry, scaled at the 99th percentile | Realistic load factor and winter peak; buses correlated through weather | Scaling to the single worst hour (almost no stressed days); OEL demand model fit |
+| Event | Shed energy ratio > 0.1% | Mirrors Case A; keeps near-eps plans | tau = 0; tau = 1% |
+| Training design | All 96 configurations per sampled day; fitted denominator | Same as Case A | Known denominator (kept as a possible ablation) |
+| Reference | Adaptive Monte Carlo, frozen before fits | Resolves plans near eps | Fixed 2,000 or 10,000 days |
+
+## Open items and next steps
+
+1. Probe step 4: rough TPM fit on sampled days; does it recover
+   P(failure day | n) across the 96 configurations? (main Case B risk)
+2. Reference campaign for G1, then training and SAA pools.
+3. SAA-CC formulation in Pyomo.
+4. Wind: the generic curve gives a capacity factor of 0.17 (real onshore
+   turbines there: about 0.25-0.30); acceptable because the wind capacity was
+   calibrated with it, but to be stated in the paper.
+5. G2 candidate sets; RTS-24 data if time allows.
+
+## Practical notes
+
+- srv-01 cannot reach PVGIS (europa.eu resets HTTPS). PVGIS files are
+  downloaded on another machine into `data/weather/`:
+  `husum_pvgis_hourly_2005_2023.json` (hourly series, used) and
+  `husum_pvgis_tmy_raw.json` (typical year, used only for the OEL model check).
+- Calibration table: `data/case_b/probe/calibration.csv` (git-ignored).
+
+## References
+
+- L. L. Garver, "Transmission network estimation using linear programming",
+  IEEE Trans. PAS 89(7), 1970.
+- R. Romero, A. Monticelli, A. Garcia, S. Haffner, "Test systems and
+  mathematical models for transmission network expansion planning", IEE Proc.
+  Gener. Transm. Distrib. 149(1), 2002.
+- J. Marecek, M. Mevissen, J. C. Villumsen, "MINLP in transmission expansion
+  planning", PSCC 2016, arXiv:1603.04375.
+- PVGIS (EU JRC), hourly radiation and ERA5 meteorology, API v5.3.
