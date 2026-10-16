@@ -27,7 +27,7 @@ a fixed size. Case B goes in three steps:
 
 | Step | Instance | Purpose |
 |---|---|---|
-| G1 (this note) | Garver, 8 candidate circuits, 96 configurations | Exact study: every configuration can be simulated, so the true P(shed \| y) is known |
+| G1 (this note) | Garver, 8 candidate circuits, 96 configurations | Exact study: every configuration can be simulated, so the true P(failure day \| o) is known |
 | G2 | Garver with more candidates (12, 15+ circuits) | Scale: past the point where enumeration and SAA get expensive |
 | G3 (stretch) | IEEE RTS-24 | Standard larger system, requested by reviewer 4 |
 
@@ -73,9 +73,13 @@ overloads.
 
 ## What we decide
 
-The decision y is how many circuits to add on each candidate corridor:
+The decision o = (o_46, o_26, o_35, o_25, o_56) is how many circuits to
+add on each candidate corridor; o_ij is the number of new circuits between
+buses i and j. (Letter as in Marecek et al., but there o_ij = 1 means a
+circuit is *not* available; here it counts circuits built.) We write o
+rather than y because y is the event label in Case A.
 
-| Corridor | Circuits added | Cost per circuit (10^3 US$) | Rating per circuit | Role |
+| Corridor | Options for o_ij (circuits that can be added) | Cost per circuit (10^3 US$) | Rating per circuit | Role |
 |---|---|---|---|---|
 | 4-6 | 0-3 | 30 | 100 MW | Cheapest north-south route; the known cost-110 plan uses three |
 | 2-6 | 0-2 | 30 | 100 MW | Same cost, reaches bus 2 (largest load) directly |
@@ -83,12 +87,20 @@ The decision y is how many circuits to add on each candidate corridor:
 | 2-5 | 0-1 | 31 | 100 MW | Link between the two 240 MW load buses |
 | 5-6 | 0-1 | 61 | 78 MW | Expensive direct route; usually not worth it |
 
+The options differ per corridor because we chose them for this study, not
+because Garver imposes them (Garver allows more circuits per corridor; larger
+limits are what G2 explores). More options go where the decision matters:
+4-6 can take up to three new circuits (the cheapest north-south route, and
+the known cost-110 plan uses three), 2-6 up to two (the second north-south
+route), and the three remaining corridors either one or none (single
+reinforcements, or routes that are usually not worth building).
+
 That is 4 x 3 x 2 x 2 x 2 = 96 configurations. We describe each corridor by
 its circuit count rather than one yes/no per circuit: parallel circuits are
 identical, so yes/no variables would give 256 vectors for only 96 different
 networks. The objective is investment cost only:
 
-    minimise  investment cost(y)   subject to   P(failure day | y) <= eps
+    minimise  investment cost(o)   subject to   P(failure day | o) <= eps
 
 ## What is uncertain: one real day of weather
 
@@ -207,7 +219,7 @@ cheapest plan look comfortably safe (0.014).
 ## Open items and next steps
 
 1. Probe step 4: rough TPM fit on sampled days; does it recover
-   P(failure | y) across the 96 configurations? (main Case B risk)
+   P(failure day | o) across the 96 configurations? (main Case B risk)
 2. Reference campaign for G1, then training and SAA pools.
 3. SAA-CC formulation in Pyomo.
 4. Wind: the generic curve gives a capacity factor of 0.17 (real onshore
