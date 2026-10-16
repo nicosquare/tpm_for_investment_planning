@@ -30,28 +30,29 @@ def job_path(output_dir, seed: int, chunk: int, config_index: int) -> Path:
     return Path(output_dir) / f"seed-{seed}" / f"chunk-{chunk:03d}" / f"config-{config_index:03d}.parquet"
 
 
-def _simulate(output_dir: str, seed: int, chunk: int, chunk_days: int, config_index: int) -> str:
+def _simulate(output_dir: str, seed: int, chunk: int, chunk_days: int, config_index: int, firm_mw6: float) -> str:
     weather = _weather()
     days = slice(chunk * chunk_days, (chunk + 1) * chunk_days)
     temperature = weather["temperature"].iloc[days]
     loads = demand.bus_loads(temperature, seed=seed * 10_000 + chunk)
     config = garver.configurations()[config_index]
     ratio = garver.simulate_days(
-        config, loads, wind.capacity_factor(weather["wind"].iloc[days].to_numpy()), garver.FIRM_MW6, garver.WIND_MW6
+        config, loads, wind.capacity_factor(weather["wind"].iloc[days].to_numpy()), firm_mw6, garver.WIND_MW6
     )
     path = job_path(output_dir, seed, chunk, config_index)
     path.parent.mkdir(parents=True, exist_ok=True)
-    frame = pd.DataFrame({"date": temperature.index, "shed_ratio": ratio, "seed": seed, "config_index": config_index, **config})
+    frame = pd.DataFrame({"date": temperature.index, "shed_ratio": ratio, "seed": seed, "config_index": config_index,
+                          "firm_mw6": firm_mw6, **config})
     temporary = path.with_suffix(".tmp")
     frame.to_parquet(temporary, index=False)
     temporary.rename(path)  # atomic: a job file exists only when complete
     return str(path)
 
 
-def run_study(output_dir, load_seeds, *, chunk_days: int = 500, workers: int = 10) -> None:
+def run_study(output_dir, load_seeds, *, chunk_days: int = 500, workers: int = 10, firm_mw6: float = garver.FIRM_MW6) -> None:
     chunks = -(-len(_weather()["wind"]) // chunk_days)
     jobs = [
-        (str(output_dir), seed, chunk, chunk_days, k)
+        (str(output_dir), seed, chunk, chunk_days, k, firm_mw6)
         for seed in load_seeds
         for chunk in range(chunks)
         for k in range(len(garver.configurations()))
@@ -68,6 +69,8 @@ def run_study(output_dir, load_seeds, *, chunk_days: int = 500, workers: int = 1
 def summarize(output_dirs, output_csv, epsilons=(0.05, 0.01, 0.005)) -> pd.DataFrame:
     """Per configuration: days, P(failure day) with a Wilson 95% interval, cost; prints the eps optima."""
     rows = pd.concat(pd.read_parquet(path) for d in output_dirs for path in Path(d).glob("seed-*/chunk-*/config-*.parquet"))
+    if "firm_mw6" in rows:  # never pool campaigns run with different bus-6 firm capacity
+        assert rows.firm_mw6.nunique() == 1, f"mixed firm_mw6 values: {sorted(rows.firm_mw6.unique())}"
     rows["failure"] = rows.shed_ratio > garver.TAU
     corridors = list(garver.CANDIDATES)
     g = rows.groupby(["config_index", *corridors]).failure.agg(n="size", k="sum").reset_index()

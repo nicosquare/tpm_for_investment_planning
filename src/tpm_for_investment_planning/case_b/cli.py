@@ -15,6 +15,7 @@ def main(argv=None) -> None:
     study.add_argument("--load-seeds", type=_ints, default=[0])
     study.add_argument("--chunk-days", type=int, default=500)
     study.add_argument("--workers", type=int, default=10)
+    study.add_argument("--firm-mw6", type=float, default=None, help="bus-6 firm thermal MW (default: garver.FIRM_MW6)")
     reference = stages.add_parser("reference", help="P(failure day) per configuration with Wilson intervals")
     reference.add_argument("study_dirs", nargs="+")
     reference.add_argument("--output", required=True)
@@ -23,7 +24,10 @@ def main(argv=None) -> None:
     from .study import run_study, summarize  # lazy: PyPSA and pandas imports are slow
 
     if args.stage == "study":
-        run_study(args.output_dir, args.load_seeds, chunk_days=args.chunk_days, workers=args.workers)
+        from . import garver
+
+        firm = garver.FIRM_MW6 if args.firm_mw6 is None else args.firm_mw6
+        run_study(args.output_dir, args.load_seeds, chunk_days=args.chunk_days, workers=args.workers, firm_mw6=firm)
     else:
         summarize(args.study_dirs, args.output)
 
