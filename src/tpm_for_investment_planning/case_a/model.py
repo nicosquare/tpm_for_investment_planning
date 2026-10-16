@@ -71,6 +71,16 @@ def load_rows(study_dir: str | Path, sample_ids=None):
     return torch.from_numpy(rows), batteries, solars
 
 
+def training_days(train_dir, days: int, trial: int) -> np.ndarray:
+    """Sample ids a (days, trial) run uses: trial 0 the first days, trial t a seed-t draw.
+
+    TPM fits and SAA decisions call this, so both see exactly the same days.
+    """
+    pool = np.unique(ds.dataset(f"{train_dir}/shards", format="parquet").to_table(columns=["sample_id"])["sample_id"])
+    assert days <= len(pool), f"pool has {len(pool)} days"
+    return pool[:days] if trial == 0 else np.random.default_rng(trial).choice(pool, days, replace=False)
+
+
 def empirical_risk(rows: torch.Tensor, shape: tuple[int, int]) -> np.ndarray:
     """Per-configuration event frequency, shape (batteries, solars)."""
     r = rows.cpu().numpy()
@@ -157,11 +167,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     """
     train_dir, val_dir, out = str(train_dir), str(val_dir), Path(out)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    pool = np.unique(ds.dataset(f"{train_dir}/shards", format="parquet").to_table(columns=["sample_id"])["sample_id"])
-    assert days <= len(pool), f"pool has {len(pool)} days"
-    sample_ids = pool[:days] if trial == 0 else np.random.default_rng(trial).choice(pool, days, replace=False)
-
-    rows, batteries, solars = load_rows(train_dir, sample_ids)
+    rows, batteries, solars = load_rows(train_dir, training_days(train_dir, days, trial))
     val_rows, val_batteries, val_solars = load_rows(val_dir)
     assert (batteries, solars) == (val_batteries, val_solars), "pools must share the design grid"
     shape = (len(batteries), len(solars))
