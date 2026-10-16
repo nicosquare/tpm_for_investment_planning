@@ -1,6 +1,6 @@
 # Case B instance: chance-constrained transmission expansion on Garver's 6-bus system
 
-Spec as of 16 Oct 2026. Defines the Case B instance from `notes/plan.md`:
+Spec as of 16 Oct 2026 (demand replaced by a real-load model the same day). Defines the Case B instance from `notes/plan.md`:
 what it is for, the network, what we decide, what is uncertain, how it was
 calibrated, and why each choice was made. Code: `tpm_for_investment_planning.case_b`
 (branch `study/case-b-probe`, PR #14); data in the git-ignored `data/`.
@@ -111,13 +111,23 @@ Husum, North Frisia (54.49 N, 9.05 E), 2005-2023: PVGIS hourly ERA5 data,
 - **Wind at bus 6:** 10 m wind speed scaled to 100 m hub height and passed
   through a generic turbine curve (cut-in 3, rated 12, cut-out 25 m/s), times
   400 MW of wind capacity.
-- **Demand at each load bus:** buildings plus industry.
-  - Buildings: a residential/commercial mix that differs per bus (commercial
-    share: bus 1 50%, bus 2 70%, bus 3 0%, bus 4 50%, bus 5 30%), plus
-    electric heating that grows below 15 C and makes up 35% of building
-    energy (a high-electrification future).
-  - Industry: flat, 40% of each bus's energy.
-  - A small independent daily factor per bus (3%).
+- **Demand at each load bus:** a load model fitted on real German load.
+  - History: ENTSO-E actual hourly load of the four German TSO zones
+    (50Hertz, Amprion, TenneT, TransnetBW) from Open Power System Data,
+    Jan 2015 - Sep 2020, 2,081 complete days after removing 18 reporting
+    glitches (hours or whole days collapsing below 40% / 60% of normal).
+  - Expected load per zone and hour: least squares on the calendar (Saturday,
+    Sunday or German public holiday, month) and Husum heating / cooling
+    degree-hours (R2 0.75-0.92).
+  - Real residual days (actual / expected) drawn per target day from the same
+    month, one historical date for all zones together: keeps the real
+    day-to-day variability (daily CV 4-9%) and cross-zone correlation, and lets
+    us generate loads for all 6,938 weather days.
+  - Buses follow one zone each: 1 TransnetBW, 2 Amprion, 3 50Hertz, 4 TenneT,
+    5 Amprion (with its own 3% daily factor).
+  - Future electrification: electric heating below 15 C adds 21% of energy
+    (high-electrification scenario; today's load barely depends on
+    temperature).
   - Scaling: each bus's 99th-percentile daily peak equals its Garver load, so
     the coldest days exceed the design peak.
 
@@ -181,6 +191,12 @@ decided by noise; 400 MW firm behaves like 300 MW but wind matters less.
 Rejected thresholds: tau = 0 counts negligible shedding; tau = 1% makes the
 cheapest plan look comfortably safe (0.014).
 
+Re-check with the real-load model (16 Oct, 500 days,
+`data/case_b/probe/calibration_real_load.csv`): the structure is unchanged.
+2x 2-6 + 3-5 (cost 80) has P = 0.046, 1x 4-6 + 1x 2-6 + 3-5 (cost 80) 0.096;
+eps 0.05 / 0.01 / 0.005 still give optimal costs 80 / 110 / 140; the floor
+is 0.002.
+
 ## How data are generated and methods compared
 
 - **Simulation:** each sampled day is simulated on all 96 configurations
@@ -211,7 +227,7 @@ cheapest plan look comfortably safe (0.014).
 | Scenario | One real weather day | Weather drives the risk; days keep the cold-calm link | Single peak-hour snapshots |
 | Weather source | Real PVGIS hourly ERA5 days, Husum 2005-2023 | OEL's model fitted on a typical year lost seasonality and split samples into two wind regimes | OEL fitted model; resampling the 365 typical-year days |
 | Wind location | Bus 6 (north hub), replacing part of its thermal | Makes the north-south export depend on the weather | Bus 3 (earlier idea); bus 6 without reducing thermal (wind would only be curtailed) |
-| Demand | Built per bus from each day's weather: building mix + heating + flat industry, scaled at the 99th percentile | Realistic load factor and winter peak; buses correlated through weather | Scaling to the single worst hour (almost no stressed days); OEL demand model fit |
+| Demand | Load model fitted on real TSO-zone load (OPSD/ENTSO-E 2015-2020), real residual days drawn jointly across zones, plus a future-heating term; one zone per bus, scaled at the 99th percentile | Real level, shape, variability and spatial correlation, while keeping all 6,938 weather days; heating term keeps the electrified-future stress | Stylised building + industry shapes (replaced 16 Oct: too smooth to defend); national curve for every bus (perfectly correlated); real load only for its 2,081 days (too few for eps = 0.005); the same model inside OEL (possible later) |
 | Event | Shed energy ratio > 0.1% | Mirrors Case A; keeps near-eps plans | tau = 0; tau = 1% |
 | Training design | All 96 configurations per sampled day; fitted denominator | Same as Case A | Known denominator (kept as a possible ablation) |
 | Reference | Adaptive Monte Carlo, frozen before fits | Resolves plans near eps | Fixed 2,000 or 10,000 days |
