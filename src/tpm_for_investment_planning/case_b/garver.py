@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 
+import numpy as np
 import pandas as pd
 import pypsa
 
@@ -58,7 +59,7 @@ def investment_cost(config: dict[str, int]) -> float:
     return sum(n * CORRIDORS[c][3] for c, n in config.items())
 
 
-def build_network(config: dict[str, int], snapshots=1, gen_max_mw=GEN_MAX_MW) -> pypsa.Network:
+def build_network(config: dict[str, int], snapshots=1, gen_max_mw=GEN_MAX_MW, wind_mw: float = 0.0) -> pypsa.Network:
     """Garver network with the configuration's added circuits, nominal loads and a shedding generator per load bus.
 
     Each corridor is one PyPSA line for its parallel circuits: x = x_circuit / circuits and
@@ -69,7 +70,7 @@ def build_network(config: dict[str, int], snapshots=1, gen_max_mw=GEN_MAX_MW) ->
     assert not unknown, f"unknown corridors {unknown}"
     n = pypsa.Network()
     n.set_snapshots(pd.RangeIndex(snapshots) if isinstance(snapshots, int) else snapshots)
-    n.add("Carrier", ["AC", "thermal", "shed"])
+    n.add("Carrier", ["AC", "thermal", "wind", "shed"])
     ohm_per_pu = V_NOM_KV**2 / BASE_MVA
     for b in LOAD_MW:
         n.add("Bus", str(b), v_nom=V_NOM_KV, carrier="AC")
@@ -81,6 +82,9 @@ def build_network(config: dict[str, int], snapshots=1, gen_max_mw=GEN_MAX_MW) ->
         n.add("Line", corridor, bus0=i, bus1=j, x=x_pu * ohm_per_pu / circuits, s_nom=circuits * rating, carrier="AC")
     for b, p_max in gen_max_mw.items():
         n.add("Generator", f"G{b}", bus=str(b), p_nom=p_max, marginal_cost=GEN_COST, carrier="thermal")
+    if wind_mw > 0:
+        # Bus 6 is the "north" hub (plan, 16 Oct); availability is set per snapshot by simulate_days.
+        n.add("Generator", "W6", bus="6", p_nom=wind_mw, marginal_cost=0.0, carrier="wind")
     for b, mw in LOAD_MW.items():
         if mw > 0:
             n.add("Load", f"L{b}", bus=str(b), p_set=mw)
@@ -94,6 +98,22 @@ def set_loads(n: pypsa.Network, loads_mw: pd.DataFrame) -> None:
     n.loads_t.p_set = loads_mw.rename(columns=lambda b: f"L{b}")
     for b in loads_mw.columns:
         n.generators.loc[f"shed{b}", "p_nom"] = float(loads_mw[b].max())
+
+
+def simulate_days(config, loads: dict[int, pd.DataFrame], wind_cf: np.ndarray, firm_mw6: float, wind_mw: float) -> np.ndarray:
+    """Daily shed energy / daily demand for each day, with bus 6 as firm_mw6 thermal plus wind.
+
+    loads: bus -> (days x 24) MW; wind_cf: (days x 24) per-unit wind availability. Hours are
+    independent (no storage), so all days are snapshots of one dispatch.
+    """
+    days = len(next(iter(loads.values())))
+    n = build_network(config, snapshots=days * 24, gen_max_mw=GEN_MAX_MW | {6: firm_mw6}, wind_mw=wind_mw)
+    set_loads(n, pd.DataFrame({b: frame.to_numpy().ravel() for b, frame in loads.items()}))
+    if wind_mw > 0:
+        n.generators_t.p_max_pu = pd.DataFrame({"W6": np.asarray(wind_cf).ravel()}, index=n.snapshots)
+    shed = solve(n).to_numpy().reshape(days, 24).sum(axis=1)
+    demand = sum(frame.to_numpy() for frame in loads.values()).sum(axis=1)
+    return shed / demand
 
 
 def solve(n: pypsa.Network) -> pd.Series:
