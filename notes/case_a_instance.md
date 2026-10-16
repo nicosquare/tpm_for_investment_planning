@@ -135,3 +135,34 @@ All pools use common random draws across configurations and disjoint seeds:
 3. Demand artifact: synthesize the history, fit, version.
 4. Study request for the 150 configurations; small smoke study.
 5. Reference campaign (frozen), then training and SAA pools.
+
+## First trials campaign (16 Oct 2026)
+
+Training pool `data/studies/train-s13` (2,000 days, seed 13) and validation
+pool `data/studies/val-s2001` (1,000 days, seed 2001). TPM: K = 128 mixture,
+1,000 updates, checkpoint by validation risk MAE; 30 trials (trial 0 = first
+days, trial t = seed-t draw) x N in {50, 100, 200, 500, 1000, 2000} days;
+`case-a sweep` on 3 GPUs took 17 min; 540 MILPs (`case-a milp-batch`, eps in
+{0.01, 0.05, 0.10}) took about 1.5 h, median 23 s, p90 42 s, max 150 s. SAA by
+counting on the same days. `case-a evaluate data/fits/sweep-k128
+data/studies/train-s13` writes `evaluation.csv`.
+
+Share of the 30 trials whose decision truly meets eps (Wilson 95%):
+
+| eps | days | TPM | SAA | TPM risk MAE |
+|---|---|---|---|---|
+| 0.05 | 50 | 0.53 [0.36, 0.70] | 0.33 [0.19, 0.51] | 0.037 |
+| 0.05 | 100 | 0.50 [0.33, 0.67] | 0.27 [0.14, 0.44] | 0.026 |
+| 0.05 | 200 | 0.63 [0.46, 0.78] | 0.40 [0.25, 0.58] | 0.018 |
+| 0.05 | 500 | 0.73 [0.56, 0.86] | 0.77 [0.59, 0.88] | 0.011 |
+| 0.05 | 1000 | 0.87 [0.70, 0.95] | 0.87 [0.70, 0.95] | 0.009 |
+| 0.05 | 2000 | 1.00 [0.89, 1.00] | 1.00 [0.89, 1.00] | 0.007 |
+| 0.01 | 50 | 0.07 (no design in 90% of trials) | 0.17 | 0.037 |
+| 0.01 | 2000 | 1.00 | 0.00 (excess 0.0003: the 12+65 near-tie) | 0.007 |
+
+Reading: with little data the TPM's decisions are truly feasible more often
+than SAA's and miss eps by less (mean excess 0.035 vs 0.052 at 50 days,
+eps = 0.05), at a higher cost when feasible; both converge from about 1,000
+days. At eps = 0.01 the TPM is conservative (often no feasible design at 50
+days) and SAA's large-N failures are near-ties. Intervals overlap at 30 trials;
+a paired comparison (same days per trial) is the next statistical step.

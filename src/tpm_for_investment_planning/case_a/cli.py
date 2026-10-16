@@ -108,7 +108,7 @@ def main(argv=None) -> None:
 
         from .evaluate import evaluate, summary
 
-        with pd.option_context("display.width", 200, "display.max_rows", 500):
+        with pd.option_context("display.width", 250, "display.max_rows", 500, "display.max_columns", None):
             print(summary(evaluate(args.sweep_dir, args.train_dir, args.reference, args.eps)))
     else:
         from .sweep import run_worker
