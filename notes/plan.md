@@ -163,17 +163,36 @@ Discussion notes from 15-16 Oct 2026; remaining open points are under Open items
   **G3 IEEE RTS-24 TNEP** (standard 41-corridor data) answers R4's explicit
   request; there, truth is out-of-sample Monte Carlo on returned decisions.
 - **Scenario and uncertainty (decided 16 Oct):** one scenario is one
-  weather-driven day, as in Case A (weather is the main source of risk).
-  - Weather: OEL weather model fitted on a windier site than Case A's Abu
-    Dhabi (site to choose; PVGIS TMY via `open_energy_lab.weather`).
-  - Wind at bus 3, replacing part of its 360 MW thermal (e.g. about 200 MW
-    thermal + wind; sizes to calibrate): in low-wind hours bus 6 must export
-    more, so the 2-6/4-6 circuits decide shedding. Wind power from OEL 10 m
-    wind speed through a power curve (check whether OEL has one).
-  - Loads: one OEL weather-conditioned demand profile, scaled so each bus
-    peaks at Romero's nominal, plus small independent per-bus noise.
-  - Calibrate site, wind share and noise on all 96 configurations so the true
-    P(A | y) spans [0, 1] with several cheap configurations near eps.
+  weather-driven day, as in Case A (weather is the main source of risk), with
+  days sampled over the whole year (eps = fraction of days with an event).
+  - Framing: a stylised north-south case after Germany. Bus 6 is the
+    "north" generation hub; buses 1-5 are the "south" with the load and the
+    conventional plants (150 + 360 MW, short of the 760 MW load on their own).
+    The corridors out of bus 6 (2-6, 4-6, 5-6) play the north-south lines.
+    Only the shape comes from Germany; sizes stay Garver's (say so in the
+    paper).
+  - Weather: OEL weather model (PVGIS TMY via `open_energy_lab.weather`, with
+    10 m wind speed) at a coastal north German site (e.g. Husum or Emden).
+  - Wind at bus 6, replacing part of its 600 MW thermal (e.g. about 300 MW
+    firm + 400 MW wind; sizes to calibrate). With 600 MW thermal alone, wind
+    there would only be curtailed; with a firm/wind mix, how much bus 6 can
+    export depends on the weather, so the number of circuits matters when wind
+    and load are both high. Wind power: 10 m speed to hub height (power law,
+    alpha about 1/7) through a generic turbine curve (cut-in about 3, rated
+    about 12, cut-out about 25 m/s); a candidate OEL addition.
+  - Loads: each bus aggregates many weather-driven consumers, following the
+    OEL residential principle, with a different residential/commercial mix
+    per bus (e.g. bus 2 commercial-heavy, bus 5 residential-heavy), scaled
+    so each bus peaks at Romero's nominal. Per-bus noise then comes from the
+    aggregation (about 1/sqrt(N)), not a free parameter. OEL has no
+    bus-level demand generator yet; build it here, move to OEL if general.
+  - Correlated risk: winter cold spells with low wind (Dunkelflaute) raise
+    heating load exactly when wind is low; days capture this, snapshots and
+    small-K SAA may not.
+  - Calibrate the firm/wind split at bus 6, the consumer mixes and tau on all
+    96 configurations so the true P(A | y) spans [0, 1], several cheap
+    configurations sit near eps, and the low-wind shed floor (shedding that
+    no line can avoid) stays below eps.
 - **Event (decided 16 Oct):** daily shed energy ratio, A = 1[sum of shed MWh /
   daily demand MWh > tau], mirroring Case A's `shortfall_ratio`; tau to
   calibrate (e.g. 1%). eps = 0.05, with a small eps sweep later as in Case A.
@@ -245,6 +264,6 @@ Request an extension right after the week-2 probe if Case B looks at risk.
 ## Open items
 
 - Confirm the legacy episode definition and the 45,000-simulation split.
-- Case B: weather site, bus-3 wind/thermal split, per-bus noise and tau
-  (calibrate in the probe); OEL wind power curve availability.
+- Case B: exact site, bus-6 firm/wind split, consumer mixes per bus and tau
+  (calibrate in the probe).
 - D6 extension; D7 owners.
