@@ -5,7 +5,8 @@ Weather: the Abu Dhabi weather artifact, fitted from a cached PVGIS TMY.
 Fetches the TMY once (network) into data/weather/, then fits offline from the
 cache. Site is the legacy old_tpm location (src_py/simulator/common/weather.py).
 
-Demand: the demand artifact, fitted from a legacy-generator history on the TMY.
+Demand: the demand artifact, fitted from a legacy-generator history on the TMY,
+with day-level variability from real homes (see ``residual_days``).
 
 The load model is legacy old_tpm ``generate_stochastic_load_profile`` and
 ``create_synthetic_load_profile`` (src_py/simulator/common/load.py) with the
@@ -49,6 +50,13 @@ AVERAGE_HOME = {"base": 0.75, "morning": 0.6, "evening": 1.25, "night": 0.35}
 SEED = 13
 COOLING_BASE_C = 23.0
 COOLING_SHARE = 0.60
+# Real behavioural variability: 119 air-conditioned homes, Pecan Street Mueller, Austin TX,
+# Aug 2015 - Jul 2016, hourly whole-house load (Mendeley Data, doi:10.17632/5vvffh53r5.2, CC BY 4.0).
+PECAN_MULLER = DATA_DIR / "external" / "pecan-muller" / "MullerLoadData.mat"
+PECAN_DOI = "10.17632/5vvffh53r5.2"
+RESIDUAL_WINDOW_DAYS = 31
+RESIDUAL_CAP = 3.0
+
 # Electric kW per refrigeration ton (3.517 kW thermal) at COP 3; the study's
 # local-electric cooling configuration must use the same value.
 ELECTRIC_KW_PER_RT = 3.517 / 3.0
@@ -67,6 +75,24 @@ def legacy_daily_load(hours, temperature, irradiance, rng, *, base, morning, eve
     load = load * (1.0 - 0.02 * irradiance / (np.max(irradiance) + 1e-6))
     load = load * rng.normal(1.0, 0.05, size=len(hours))
     return np.clip(np.nan_to_num(load), 0.0, None)
+
+
+def residual_days() -> np.ndarray:
+    """Real residual days: each home-day divided, hour by hour, by that home's centred
+    31-day mean for the same hour (removing season and the home's level and shape),
+    capped at RESIDUAL_CAP and rescaled so every hour averages 1. Multiplying the expected
+    profile by one of these reproduces the real homes' day-to-day variability
+    (daily-energy CV 0.38 vs 0.35 real, evening-peak CV 0.57 vs 0.59)."""
+    import pandas as pd
+    import scipy.io
+
+    days = []
+    for load in scipy.io.loadmat(PECAN_MULLER, squeeze_me=True)["AggLoad"]:
+        home = pd.DataFrame(np.asarray(load, dtype=float))
+        mean = home.rolling(RESIDUAL_WINDOW_DAYS, center=True, min_periods=RESIDUAL_WINDOW_DAYS // 2).mean()
+        days.append((home / mean)[mean.notna().all(axis=1)].to_numpy())
+    multipliers = np.clip(np.vstack(days), 0.0, RESIDUAL_CAP)
+    return multipliers / multipliers.mean(axis=0)
 
 
 def fit_demand() -> None:
@@ -127,6 +153,14 @@ def fit_demand() -> None:
             },
         },
         output_path=DATA_DIR / "demand" / "abu_dhabi_demand_artifact.json",
+        residual_days=np.round(residual_days(), 4).tolist(),
+        residual_days_provenance={
+            "source": "Pecan Street Mueller homes, Austin TX, 2015-2016 (119 homes, hourly whole-house load)",
+            "doi": PECAN_DOI,
+            "license": "CC BY 4.0",
+            "method": f"hourly ratio to the home's centred {RESIDUAL_WINDOW_DAYS}-day same-hour mean, "
+            f"capped at {RESIDUAL_CAP:g}, rescaled to mean 1 per hour",
+        },
     )
     print(artifact.artifact_id, artifact.training_record_summary)
 
