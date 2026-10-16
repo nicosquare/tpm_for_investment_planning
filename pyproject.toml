@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 case-a = "tpm_for_investment_planning.case_a.cli:main"
+case-b = "tpm_for_investment_planning.case_b.cli:main"
 
 [dependency-groups]
 dev = [
