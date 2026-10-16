@@ -106,7 +106,7 @@ experimental design and the order of work.
 
 ## Case B: network TNEP
 
-Discussion notes from 15 Oct 2026; items marked (to discuss) are open.
+Discussion notes from 15-16 Oct 2026; remaining open points are under Open items.
 
 - **Tooling:** OEL's `planning` package is not built for networks. Use PyPSA
   for the network model and the operational dispatch, `sp-tpm` for the TPM
