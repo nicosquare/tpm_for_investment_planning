@@ -13,6 +13,7 @@ from it (same request: PVGIS v5.3, horizon on):
 """
 
 import pvlib
+from pvlib.iotools.pvgis import _coerce_and_roll_tmy
 from open_energy_lab.weather.fit import WeatherFitConfig, fit_weather_dataset
 from open_energy_lab.weather.tmy import load_or_fetch_tmy_dataset
 
@@ -27,7 +28,9 @@ WEATHER_ARTIFACT = WEATHER_DIR / "husum_weather_artifact.json"
 
 
 def _read_raw_tmy(latitude, longitude):
-    return pvlib.iotools.read_pvgis_tmy(RAW_TMY, pvgis_format="json", map_variables=True)
+    data, *meta = pvlib.iotools.read_pvgis_tmy(RAW_TMY, pvgis_format="json", map_variables=True)
+    # get_pvgis_tmy (the live path) forces the TMY's mixed source years to 1990; the file reader does not.
+    return (_coerce_and_roll_tmy(data, None, 1990), *meta)
 
 
 def load_tmy(allow_network: bool = False):
