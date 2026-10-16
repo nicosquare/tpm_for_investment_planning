@@ -5,9 +5,7 @@ models for transmission network expansion planning", IEE Proc. GTD 149(1),
 2002, Tables 1-2 (from Garver, IEEE Trans. PAS 89(7), 1970). Reactances are in
 p.u. on a 100 MVA base; costs in 10^3 US$ per circuit.
 
-A configuration (``config``) is the expansion plan n of notes/case_b_instance.md: a dict
-corridor -> circuits added, i.e. Romero's n_ij, e.g. {"4-6": 3, "3-5": 1} is n_46 = 3, n_35 = 1.
-Corridors left out have n_ij = 0.
+A configuration is a dict corridor -> circuits added, e.g. {"4-6": 3, "3-5": 1}.
 """
 
 from __future__ import annotations
@@ -56,14 +54,14 @@ SHED_COST = 1e4  # per MWh; far above any generation cost, so shedding is the la
 GEN_COST = 1.0  # shortcut: uniform thermal cost, replace with real costs if dispatch cost matters
 
 
+# A config is the expansion plan n in notes/case_b_instance.md: config[corridor] = Romero's n_ij.
 def configurations(candidates=CANDIDATES) -> list[dict[str, int]]:
-    """Every configuration (expansion plan n) of the candidate set, as corridor -> n_ij."""
+    """Every configuration of the candidate set, as corridor -> circuits added."""
     corridors = list(candidates)
     return [dict(zip(corridors, counts)) for counts in itertools.product(*(range(m + 1) for m in candidates.values()))]
 
 
 def investment_cost(config: dict[str, int]) -> float:
-    """sum of c_ij n_ij."""
     return sum(n * CORRIDORS[c][3] for c, n in config.items())
 
 
