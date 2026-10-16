@@ -135,7 +135,7 @@ The instance, its calibration and the reasons for each choice are in
   gives local solutions.
 - **Headline figure idea:** solve time vs K for SAA-CC against the fixed TPM
   MILP, with true violation probability for both.
-- **Main risk:** whether the TPM learns P(failure day | o) from sampled days;
+- **Main risk:** whether the TPM learns P(failure day | n) from sampled days;
   probe step 4.
 
 ## Phases

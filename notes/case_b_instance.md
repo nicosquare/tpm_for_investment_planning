@@ -27,7 +27,7 @@ a fixed size. Case B goes in three steps:
 
 | Step | Instance | Purpose |
 |---|---|---|
-| G1 (this note) | Garver, 8 candidate circuits, 96 configurations | Exact study: every configuration can be simulated, so the true P(failure day \| o) is known |
+| G1 (this note) | Garver, 8 candidate circuits, 96 configurations | Exact study: every configuration can be simulated, so the true P(failure day \| n) is known |
 | G2 | Garver with more candidates (12, 15+ circuits) | Scale: past the point where enumeration and SAA get expensive |
 | G3 (stretch) | IEEE RTS-24 | Standard larger system, requested by reviewer 4 |
 
@@ -73,13 +73,13 @@ overloads.
 
 ## What we decide
 
-The decision o = (o_46, o_26, o_35, o_25, o_56) is how many circuits to
-add on each candidate corridor; o_ij is the number of new circuits between
-buses i and j. (Letter as in Marecek et al., but there o_ij = 1 means a
-circuit is *not* available; here it counts circuits built.) We write o
-rather than y because y is the event label in Case A.
+The decision n = (n_46, n_26, n_35, n_25, n_56) is how many circuits to
+add on each candidate corridor; n_ij is the number of new circuits between
+buses i and j, as in Romero et al. and the TNEP literature on Garver. The
+investment cost is sum c_ij n_ij. We avoid y (the event label in Case A) and
+Marecek's o_ij (binary, and o_ij = 1 there means a circuit is not available).
 
-| Corridor | Options for o_ij (circuits that can be added) | Cost per circuit (10^3 US$) | Rating per circuit | Role |
+| Corridor | Options for n_ij (circuits that can be added) | Cost per circuit (10^3 US$) | Rating per circuit | Role |
 |---|---|---|---|---|
 | 4-6 | 0-3 | 30 | 100 MW | Cheapest north-south route; the known cost-110 plan uses three |
 | 2-6 | 0-2 | 30 | 100 MW | Same cost, reaches bus 2 (largest load) directly |
@@ -100,7 +100,7 @@ its circuit count rather than one yes/no per circuit: parallel circuits are
 identical, so yes/no variables would give 256 vectors for only 96 different
 networks. The objective is investment cost only:
 
-    minimise  investment cost(o)   subject to   P(failure day | o) <= eps
+    minimise  investment cost(n)   subject to   P(failure day | n) <= eps
 
 ## What is uncertain: one real day of weather
 
@@ -219,7 +219,7 @@ cheapest plan look comfortably safe (0.014).
 ## Open items and next steps
 
 1. Probe step 4: rough TPM fit on sampled days; does it recover
-   P(failure day | o) across the 96 configurations? (main Case B risk)
+   P(failure day | n) across the 96 configurations? (main Case B risk)
 2. Reference campaign for G1, then training and SAA pools.
 3. SAA-CC formulation in Pyomo.
 4. Wind: the generic curve gives a capacity factor of 0.17 (real onshore
