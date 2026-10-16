@@ -12,6 +12,7 @@ marks a finished job, so an interrupted sweep can be relaunched.
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -80,6 +81,17 @@ def run_sweep(train_dir, val_dir, output_dir, days, trials, components, *, max_g
     log_dir.mkdir(parents=True, exist_ok=True)
     cores = list(cores)
     workers: dict[str, tuple[subprocess.Popen, list[int]]] = {}
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so `kill` runs the cleanup below
+    try:
+        _schedule(jobs, workers, train_dir, val_dir, output_dir, days, trials, components, max_gpus, cores, poll_seconds, log_dir)
+    finally:  # stopping the scheduler stops its GPU workers too (they would otherwise keep running)
+        for process, _ in workers.values():
+            if process.poll() is None:
+                process.terminate()
+    print(f"{time.strftime('%H:%M:%S')} sweep complete: {len(jobs)} fits", flush=True)
+
+
+def _schedule(jobs, workers, train_dir, val_dir, output_dir, days, trials, components, max_gpus, cores, poll_seconds, log_dir):
     while not all((job / "fit.json").exists() for job in jobs):
         for uuid, (process, _) in list(workers.items()):
             if process.poll() is not None:
@@ -103,4 +115,3 @@ def run_sweep(train_dir, val_dir, output_dir, days, trials, components, *, max_g
         if not workers and not unclaimed:
             raise RuntimeError("claimed jobs have no result and no worker is alive")
         time.sleep(poll_seconds)
-    print(f"{time.strftime('%H:%M:%S')} sweep complete: {len(jobs)} fits", flush=True)

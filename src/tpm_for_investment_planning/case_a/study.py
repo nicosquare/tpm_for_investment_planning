@@ -1,9 +1,9 @@
 """Generate a Case A planning-study dataset on OEL.
 
-150 configurations of legacy old_tpm units (BAT04 batteries, PV01 panels;
-src_py/simulator/README.md): 2-20 batteries in steps of 2 x 10-80 panels in
-steps of 5, rescaled from the legacy 1-10 x 1-15 so the eps = 0.05 boundary
-falls inside the grid for the cooling-driven household. One-day hourly
+225 configurations of legacy old_tpm units (BAT04 batteries, PV01 panels;
+src_py/simulator/README.md): 2-30 batteries in steps of 2 x 20-90 panels in
+steps of 5. Widened from 2-20 x 10-80 (16 Oct) once real behavioural
+variability put the eps = 0.01 optimum at that grid's corner. One-day hourly
 episodes from midnight starting at 50% state of charge, PV self-consumption
 control, grid always available with a 3 kW import cap (legacy value), and
 event shortfall_ratio > 0.01.
@@ -50,8 +50,8 @@ HORIZON_STEPS = 24
 BATTERY_UNIT = {"capacity_kwh": 5.0, "power_kw": 3.84, "cost": 7200.0}  # BAT04
 ROUND_TRIP_EFFICIENCY = 0.89
 PANEL_UNIT = {"capacity_kw": 0.4, "cost": 320.0}  # PV01
-BATTERY_COUNTS = range(2, 21, 2)
-PANEL_COUNTS = range(10, 81, 5)
+BATTERY_COUNTS = range(2, 31, 2)
+PANEL_COUNTS = range(20, 91, 5)
 IMPORT_LIMIT_KW = 3.0
 SHORTFALL_TAU = 0.01
 # shortcut: fixed initial charge gives larger batteries proportionally more free
