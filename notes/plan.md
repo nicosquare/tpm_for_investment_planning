@@ -171,31 +171,49 @@ Discussion notes from 15-16 Oct 2026; remaining open points are under Open items
     The corridors out of bus 6 (2-6, 4-6, 5-6) play the north-south lines.
     Only the shape comes from Germany; sizes stay Garver's (say so in the
     paper).
-  - Weather: OEL weather model (PVGIS TMY via `open_energy_lab.weather`, with
-    10 m wind speed) at a coastal north German site (e.g. Husum or Emden).
-  - Wind at bus 6, replacing part of its 600 MW thermal (e.g. about 300 MW
-    firm + 400 MW wind; sizes to calibrate). With 600 MW thermal alone, wind
+  - Weather (revised 16 Oct after the probe): real days, not OEL's fitted
+    model. PVGIS hourly ERA5 2005-2023 at Husum (54.4858 N, 9.0524 E), 6,938
+    complete CET days (`case_b/inputs.py` `weather_days`). OEL's model fitted
+    on the Husum TMY lost seasonality and split samples into two wind regimes
+    (CF 0.11 vs 0.21); the real days keep the winter wind peak (CF 0.26 Jan vs
+    0.11 Aug) and the cold-calm link (winter corr(temperature, CF) = +0.51;
+    68% of the coldest winter days are calm). srv-01 cannot reach europa.eu
+    over HTTPS, so PVGIS files are downloaded elsewhere into data/weather/.
+  - Wind at bus 6, replacing part of its 600 MW thermal (calibrated: 300 MW
+    firm + 400 MW wind). With 600 MW thermal alone, wind
     there would only be curtailed; with a firm/wind mix, how much bus 6 can
     export depends on the weather, so the number of circuits matters when wind
     and load are both high. Wind power: 10 m speed to hub height (power law,
     alpha about 1/7) through a generic turbine curve (cut-in about 3, rated
     about 12, cut-out about 25 m/s); a candidate OEL addition.
-  - Loads: each bus aggregates many weather-driven consumers, following the
-    OEL residential principle, with a different residential/commercial mix
-    per bus (e.g. bus 2 commercial-heavy, bus 5 residential-heavy), scaled
-    so each bus peaks at Romero's nominal. Per-bus noise then comes from the
-    aggregation (about 1/sqrt(N)), not a free parameter. OEL has no
-    bus-level demand generator yet; build it here, move to OEL if general.
+  - Loads (`case_b/demand.py`, computed directly from each real day): each
+    bus aggregates many consumers, so per-consumer noise averages out.
+    Buildings = residential (Case A's average-home shape) / commercial
+    (weekday 08-18 plateau) mix per bus (commercial share: bus 1 0.5, bus 2
+    0.7, bus 3 0, bus 4 0.5, bus 5 0.3) plus electric heating from
+    degree-hours below 15 C at 35% of building energy (high-electrification
+    future); industry is a flat 40% of total energy; a 3% daily factor per
+    bus. Each bus is scaled so the 99th percentile of its daily peaks equals
+    Romero's nominal, so the coldest days exceed design (system load: mean
+    449 MW, max 925 MW; 5.7% of days peak above 90% of 760 MW; top-5% load
+    days are 81% Dec-Feb with mean CF 0.10).
   - Correlated risk: winter cold spells with low wind (Dunkelflaute) raise
     heating load exactly when wind is low; days capture this, snapshots and
     small-K SAA may not.
-  - Calibrate the firm/wind split at bus 6, the consumer mixes and tau on all
-    96 configurations so the true P(A | y) spans [0, 1], several cheap
-    configurations sit near eps, and the low-wind shed floor (shedding that
-    no line can avoid) stays below eps.
+  - Calibration (probe, 16 Oct; 96 configurations x 500 days x splits
+    200/600, 300/400, 400/300; data/case_b/probe/calibration.csv): chosen
+    300 MW firm + 400 MW wind, tau = 0.1%. Reliability steps with circuits
+    out of bus 6 (with 3-5): two give P 0.04-0.10, three about 0.01, four
+    about 0.002; the no-line-can-help floor is 0-0.004. At 200 MW firm P
+    plateaus at 0.03-0.06 for most plans (feasibility decided by noise).
+    eps 0.05 / 0.01 / 0.005 give optima of cost 80 (2x 2-6 + 3-5,
+    P = 0.042) / 110 / 140; topology matters (2x 2-6 at 0.042 vs 1x 4-6 +
+    1x 2-6 at 0.096, same cost). With 500 days the SE at P = 0.04 is about
+    0.009, so the reference must resolve near-eps plans with more days.
 - **Event (decided 16 Oct):** daily shed energy ratio, A = 1[sum of shed MWh /
   daily demand MWh > tau], mirroring Case A's `shortfall_ratio`; tau to
-  calibrate (e.g. 1%). eps = 0.05, with a small eps sweep later as in Case A.
+  calibrated tau = 0.1% (tau = 0 counts negligible shed; tau = 1% hides
+  the near-eps plans). eps = 0.05, with an eps sweep 0.05 / 0.01 / 0.005.
 - **Data generation:** for each sampled day xi, build the PyPSA network for
   each configuration y, apply xi, solve a DC dispatch with high-cost load
   shedding at each demand bus. Store (y, xi summary, U, A), optionally line
@@ -208,7 +226,9 @@ Discussion notes from 15-16 Oct 2026; remaining open points are under Open items
   - Speed: with no storage or ramping, hours are independent, so one PyPSA
     solve per configuration with K days x 24 snapshots covers K scenarios. If
     model building still dominates, build with PyPSA and re-solve the LP with
-    `highspy`, changing only the loads and wind.
+    `highspy`, changing only the loads and wind. Measured (probe): about
+    2.8 ms per simulated hour above 100 days; 96 configurations x 500 days
+    took about 8 min on 10 cores, so PyPSA is fast enough.
 - **Reference (decided 16 Oct):** adaptive Monte Carlo, about 2,000 days per
   configuration plus extra days for configurations whose estimate is near
   eps (as in Case A), frozen before any fit.
@@ -264,6 +284,7 @@ Request an extension right after the week-2 probe if Case B looks at risk.
 ## Open items
 
 - Confirm the legacy episode definition and the 45,000-simulation split.
-- Case B: exact site, bus-6 firm/wind split, consumer mixes per bus and tau
-  (calibrate in the probe).
+- Case B: probe step 4 (crude TPM fit on sampled days); wind shear/hub
+  height (CF 0.17 vs about 0.25-0.30 real) left as is since the wind MW is
+  calibrated jointly.
 - D6 extension; D7 owners.
