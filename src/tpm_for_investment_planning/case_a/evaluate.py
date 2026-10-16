@@ -47,19 +47,36 @@ def evaluate(sweep_dir, train_dir, reference_csv, epsilons) -> pd.DataFrame:
                     design = (choice["battery_option_id"], choice["solar_option_id"])
                     p = reference.loc[design].p
                     row.update(status="ok", design=f"{design[0][4:]}+{design[1][3:]}", cost=choice["cost"], ref_p=p,
-                               feasible=bool(p <= eps), cost_gap=choice["cost"] / optimum[eps] - 1)
+                               feasible=bool(p <= eps), excess=max(0.0, p - eps), cost_gap=choice["cost"] / optimum[eps] - 1)
                 rows.append(row)
     table = pd.DataFrame(rows).sort_values(["eps", "method", "days", "trial"])
     table.to_csv(Path(sweep_dir) / "evaluation.csv", index=False)
     return table
 
 
+def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson 95% interval of a proportion."""
+    if n == 0:
+        return float("nan"), float("nan")
+    p = successes / n
+    center = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / (1 + z * z / n)
+    return center - half, center + half
+
+
 def summary(table: pd.DataFrame) -> pd.DataFrame:
-    """Per (eps, method, days): trials, share with a design, truly feasible share, mean cost gap, mean risk error."""
-    return table.groupby(["eps", "method", "days"]).agg(
-        trials=("trial", "nunique"),
-        decided=("status", lambda s: (s == "ok").mean()),
-        feasible=("feasible", lambda s: s.fillna(False).astype(bool).mean()),
-        mean_gap=("cost_gap", "mean"),
-        ref_mae=("ref_mae", "mean"),
-    ).round(4)
+    """Per (eps, method, days): trials, share with a design, truly feasible share with its
+    Wilson interval (no design counts as not feasible), mean excess over eps of the
+    infeasible choices, mean cost gap, mean risk error."""
+
+    def row(group):
+        feasible = group.feasible.fillna(False).astype(bool)
+        lo, hi = wilson(int(feasible.sum()), len(group))
+        infeasible = group[(group.status == "ok") & ~feasible]
+        return pd.Series(dict(
+            trials=group.trial.nunique(), decided=(group.status == "ok").mean(), feasible=feasible.mean(),
+            feasible_lo=lo, feasible_hi=hi, excess_if_infeasible=infeasible.excess.mean() if len(infeasible) else 0.0,
+            mean_gap=group.cost_gap.mean(), ref_mae=group.ref_mae.mean(),
+        ))
+
+    return table.groupby(["eps", "method", "days"]).apply(row, include_groups=False).round(4)

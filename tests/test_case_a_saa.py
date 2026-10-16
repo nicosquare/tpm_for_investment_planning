@@ -26,3 +26,11 @@ def test_counting_rule_allows_floor_eps_k_violations():
     robust = table.decide(np.arange(10), 0.05)  # eps * K = 0.5: no violation allowed
     assert robust["solar_option_id"] == "pv-20" and robust["allowed"] == 0
     assert _table(np.ones((5, 1, 2), dtype=bool), np.array([[1.0, 2.0]])).decide(np.arange(5), 0.05) is None
+
+
+def test_wilson_interval_brackets_the_proportion():
+    from tpm_for_investment_planning.case_a.evaluate import wilson
+
+    lo, hi = wilson(15, 30)
+    assert lo < 0.5 < hi and round(hi - lo, 2) == 0.34
+    assert wilson(30, 30)[1] == 1.0
