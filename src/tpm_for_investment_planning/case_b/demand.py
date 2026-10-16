@@ -1,9 +1,10 @@
-"""Bus-level demand from real weather days: residential/commercial mix plus electric heating.
+"""Bus-level demand from real weather days: buildings (residential/commercial + heating) plus industry.
 
 Each bus aggregates many consumers, so per-consumer hourly noise averages out; buses differ
 through their residential/commercial mix and an independent daily level factor. Heating is
-proportional to heating degree-hours below 15 C and is HEATING_SHARE of each bus's annual
-energy. Each bus is scaled so its highest hour over all days equals Romero's nominal load.
+proportional to heating degree-hours below 15 C and is HEATING_SHARE of building energy;
+industry is a flat INDUSTRY_SHARE of each bus's total energy. Each bus is scaled so the
+DESIGN_PERCENTILE of its daily peaks equals Romero's nominal load, so the coldest days exceed it.
 """
 
 import numpy as np
@@ -13,7 +14,9 @@ from ..case_a.inputs import AVERAGE_HOME
 from . import garver
 
 HEATING_BASE_C = 15.0
-HEATING_SHARE = 0.35  # stylised high-electrification future (plan, 16 Oct)
+HEATING_SHARE = 0.35  # of building energy; stylised high-electrification future (plan, 16 Oct)
+INDUSTRY_SHARE = 0.40  # of total energy, flat; roughly Germany's industrial share
+DESIGN_PERCENTILE = 99.0  # calibration knob
 DAILY_FACTOR_SD = 0.03
 COMMERCIAL_SHARE = {1: 0.5, 2: 0.7, 3: 0.0, 4: 0.5, 5: 0.3}
 SEED = 0
@@ -46,7 +49,11 @@ def bus_loads(temperature: pd.DataFrame, seed: int = SEED) -> dict[int, pd.DataF
     loads = {}
     for bus, share in COMMERCIAL_SHARE.items():
         base = (1 - share) * residential + share * commercial
+        base = np.broadcast_to(base, degree_hours.shape)
         heating = degree_hours * HEATING_SHARE / (1 - HEATING_SHARE) * base.sum() / degree_hours.sum()
-        load = (base + heating) * rng.normal(1.0, DAILY_FACTOR_SD, size=(len(temperature), 1))
-        loads[bus] = pd.DataFrame(load * garver.LOAD_MW[bus] / load.max(), index=temperature.index)
+        buildings = base + heating
+        industry = INDUSTRY_SHARE / (1 - INDUSTRY_SHARE) * buildings.mean()
+        load = (buildings + industry) * rng.normal(1.0, DAILY_FACTOR_SD, size=(len(temperature), 1))
+        design_peak = np.percentile(load.max(axis=1), DESIGN_PERCENTILE)
+        loads[bus] = pd.DataFrame(load * garver.LOAD_MW[bus] / design_peak, index=temperature.index)
     return loads
