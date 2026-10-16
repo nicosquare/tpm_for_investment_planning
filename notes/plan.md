@@ -64,8 +64,12 @@ experimental design and the order of work.
 
 - Fix the upper/lower bound wording around Eqs. (18)-(20).
 - Denominator: p_X(x) is known by construction (we choose the design
-  distribution), so only the numerator is encoded. Write the constraint on the
-  event where an under-estimate is safe, P(no event | x) >= 1 - eps.
+  distribution), so the numerator alone would suffice. Note: Case A as built
+  fits the joint and encodes both the fitted numerator and denominator
+  (`case_a/model.py` `conditional_risk`, `case_a/milp.py` log-ratio); a
+  known-denominator variant is an ablation, not implemented. Write the
+  constraint on the event where an under-estimate is safe,
+  P(no event | x) >= 1 - eps.
 - General two-circuit case: certified margin. SPN-Max error is at most
   log(number of induced trees) (bottom-up count); PWL error from segment
   bounds (exp interpolation over-estimates, log interpolation under-estimates).
@@ -145,39 +149,52 @@ Discussion notes from 15 Oct 2026; items marked (to discuss) are open.
     cost; uniqueness of this plan is not checked.
   - Consequence: load uncertainty will break the 110 plan, so the chance
     constraint must buy margin, likely via 2-6 (feeds bus 2 directly).
-- **G1, exact study:** our own candidate set of about 8 circuits (2^8 = 256
-  configurations), not inherited from another study. Small enough for a full
-  Monte Carlo reference on every configuration (about 256 x 2,000 small LPs),
-  large enough that the TPM must generalise from sampled designs. Proposal
-  (to discuss): 3x 4-6, 2x 2-6, 1x 3-5, 1x 2-5, 1x 5-6. Parallel circuits are
-  interchangeable, so 256 binary vectors give only 96 distinct networks;
-  alternative (to discuss): integer counts per corridor, e.g. 4-6 and 2-6 in
-  0-3, 3-5, 2-5, 3-6, 5-6 in 0-1, which gives exactly 256 networks. The
-  3-candidate Garver6y set becomes a small correctness fixture.
+- **G1, exact study (decided 16 Oct):** our own candidate set, encoded as
+  circuit counts per corridor (`sp-tpm` categorical leaves and decision
+  links): n(4-6) in 0-3, n(2-6) in 0-2, n(3-5), n(2-5), n(5-6) in 0-1, i.e.
+  4 x 3 x 2 x 2 x 2 = 96 distinct networks (binary per circuit would give 256
+  vectors but only 96 networks). Small enough for a full Monte Carlo
+  reference on every configuration, large enough that the TPM must
+  generalise. The 3-candidate Garver6y set becomes a small correctness
+  fixture.
 - **Scale answer:** G1 alone looks like a second toy case to reviewers. G2
   grows the Garver candidate set (8, 12, 15+ circuits) past the point where
   enumeration and SAA-CC get expensive while the TPM MILP keeps a fixed size.
   **G3 IEEE RTS-24 TNEP** (standard 41-corridor data) answers R4's explicit
   request; there, truth is out-of-sample Monte Carlo on returned decisions.
-- **Data generation:** each sample is an expansion configuration y and an
-  operating realisation xi (bus demands, wind). Build the PyPSA network for
-  y, apply xi, solve a DC dispatch with high-cost load shedding at each
-  demand bus. Record unserved energy U(y, xi) = sum of shed and the label
-  A = 1[U > delta]; store (y, xi, U, A), optionally line loadings. The target
-  is P(A = 1 | y) <= eps in the expansion problem.
-  - Speed: with no storage or ramping, snapshots are independent, so one
-    PyPSA solve per configuration with K snapshots gives K scenarios. If
+- **Scenario and uncertainty (decided 16 Oct):** one scenario is one
+  weather-driven day, as in Case A (weather is the main source of risk).
+  - Weather: OEL weather model fitted on a windier site than Case A's Abu
+    Dhabi (site to choose; PVGIS TMY via `open_energy_lab.weather`).
+  - Wind at bus 3, replacing part of its 360 MW thermal (e.g. about 200 MW
+    thermal + wind; sizes to calibrate): in low-wind hours bus 6 must export
+    more, so the 2-6/4-6 circuits decide shedding. Wind power from OEL 10 m
+    wind speed through a power curve (check whether OEL has one).
+  - Loads: one OEL weather-conditioned demand profile, scaled so each bus
+    peaks at Romero's nominal, plus small independent per-bus noise.
+  - Calibrate site, wind share and noise on all 96 configurations so the true
+    P(A | y) spans [0, 1] with several cheap configurations near eps.
+- **Event (decided 16 Oct):** daily shed energy ratio, A = 1[sum of shed MWh /
+  daily demand MWh > tau], mirroring Case A's `shortfall_ratio`; tau to
+  calibrate (e.g. 1%). eps = 0.05, with a small eps sweep later as in Case A.
+- **Data generation:** for each sampled day xi, build the PyPSA network for
+  each configuration y, apply xi, solve a DC dispatch with high-cost load
+  shedding at each demand bus. Store (y, xi summary, U, A), optionally line
+  loadings. The target is P(A = 1 | y) <= eps in the expansion problem.
+  - Design (decided 16 Oct, as Case A): every sampled day is simulated on all
+    96 configurations (common random samples, uniform design); the TPM fits
+    the joint and the MILP uses the fitted denominator (`sp-tpm` categorical
+    log-ratio). Count every simulator call (information accounting as in
+    `tpm_for_sp`).
+  - Speed: with no storage or ramping, hours are independent, so one PyPSA
+    solve per configuration with K days x 24 snapshots covers K scenarios. If
     model building still dominates, build with PyPSA and re-solve the LP with
-    `highspy`, changing only the loads.
-  - Design distribution p(y) is ours, so only the numerator is encoded.
-    Start uniform; compare budget-stratified sampling. Count every simulator
-    call (information accounting as in `tpm_for_sp`).
-- **Uncertainty (to confirm):** correlated bus loads (multivariate normal
-  around nominal, CV 10-20%) plus wind at one node. Calibrate on all G1
-  configurations so the true P(A | y) spans [0, 1] with several cheap
-  configurations near eps. eps = 0.05; delta = 1% of total load.
-- **Objective:** investment cost subject to the chance constraint (to
-  discuss; the reference paper also includes operating cost, which would
+    `highspy`, changing only the loads and wind.
+- **Reference (decided 16 Oct):** adaptive Monte Carlo, about 2,000 days per
+  configuration plus extra days for configurations whose estimate is near
+  eps (as in Case A), frozen before any fit.
+- **Objective (decided 16 Oct):** investment cost only, subject to the chance
+  constraint (the reference paper also includes operating cost, which would
   need a second surrogate).
 - **SAA:** SAA-CC, K copies of the DC-OPF with violation binaries and big-M on
   candidate circuits, same time budget and hardware as the TPM MILP.
@@ -228,7 +245,6 @@ Request an extension right after the week-2 probe if Case B looks at risk.
 ## Open items
 
 - Confirm the legacy episode definition and the 45,000-simulation split.
-- Confirm Garver uncertainty model, eps and delta.
-- Case B: candidate set and encoding (binary vs counts per corridor);
-  objective (investment only?).
+- Case B: weather site, bus-3 wind/thermal split, per-bus noise and tau
+  (calibrate in the probe); OEL wind power curve availability.
 - D6 extension; D7 owners.
