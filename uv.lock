@@ -1962,6 +1962,7 @@ gurobi = [
     { name = "gurobipy" },
 ]
 notebook = [
+    { name = "ipykernel" },
     { name = "jupyterlab" },
     { name = "matplotlib" },
 ]
@@ -1976,6 +1977,7 @@ requires-dist = [
 dev = [{ name = "pytest", specifier = ">=8.4,<9" }]
 gurobi = [{ name = "gurobipy", specifier = "==13.0.2" }]
 notebook = [
+    { name = "ipykernel", specifier = ">=6.29,<8" },
     { name = "jupyterlab", specifier = ">=4.4,<5" },
     { name = "matplotlib", specifier = ">=3.10,<4" },
 ]

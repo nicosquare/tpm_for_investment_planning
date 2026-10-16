@@ -39,3 +39,14 @@ keeps them until its jobs are done, and pins each GPU worker to 3 of `--cores`.
 PVGIS is blocked on some networks; run `case-a weather` where it is reachable
 and copy `data/weather/` over.
 
+## Notebooks
+
+```bash
+uv sync --group notebook            # add --group gurobi to also run MILP stages
+uv run jupyter lab notebooks/       # or pick .venv as the kernel in VS Code
+```
+
+Notebooks read the frozen outputs in `data/` and are committed with their
+outputs, so they can be read without rerunning. `uv sync` without `--group`
+removes the group's packages again.
+

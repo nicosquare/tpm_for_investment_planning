@@ -25,6 +25,7 @@ gurobi = [
     "gurobipy==13.0.2",
 ]
 notebook = [
+    "ipykernel>=6.29,<8",
     "jupyterlab>=4.4,<5",
     "matplotlib>=3.10,<4",
 ]
