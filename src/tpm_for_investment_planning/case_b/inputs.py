@@ -12,6 +12,9 @@ from it (same request: PVGIS v5.3, horizon on):
       "https://re.jrc.ec.europa.eu/api/v5_3/tmy?lat=54.4858&lon=9.0524&usehorizon=1&outputformat=json"
 """
 
+import json
+
+import pandas as pd
 import pvlib
 from pvlib.iotools.pvgis import _coerce_and_roll_tmy
 from open_energy_lab.weather.fit import WeatherFitConfig, fit_weather_dataset
@@ -25,6 +28,33 @@ WEATHER_DIR = DATA_DIR / "weather"
 RAW_TMY = WEATHER_DIR / "husum_pvgis_tmy_raw.json"
 TMY_CACHE = WEATHER_DIR / "husum_pvgis_tmy.json"
 WEATHER_ARTIFACT = WEATHER_DIR / "husum_weather_artifact.json"
+
+
+HOURLY = WEATHER_DIR / "husum_pvgis_hourly_2005_2023.json"
+# shortcut: fixed CET (UTC+1) so every day has 24 hours; daylight saving shifts load peaks by 1 h in summer.
+DAY_OFFSET = pd.Timedelta(hours=1)
+
+
+def weather_days() -> dict[str, pd.DataFrame]:
+    """Real hourly weather 2005-2023 (PVGIS ERA5) as days in CET: field -> (day x 24 hours) frame.
+
+    Fields: wind (10 m speed, m/s), temperature (2 m, C), ghi (W/m2). Download (srv-01 cannot reach
+    PVGIS): https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=54.4858&lon=9.0524&startyear=2005&endyear=2023&usehorizon=1&outputformat=json
+    """
+    rows = json.loads(HOURLY.read_text())["outputs"]["hourly"]
+    frame = pd.DataFrame(rows)
+    # PVGIS stamps hours as YYYYMMDD:HHmm with a radiation-time minute offset; keep the hour.
+    time = pd.to_datetime(frame["time"].str[:11], format="%Y%m%d:%H") + DAY_OFFSET
+    frame = frame.rename(columns={"WS10m": "wind", "T2m": "temperature", "G(i)": "ghi"}).set_index(time)
+    days = {}
+    for field in ("wind", "temperature", "ghi"):
+        wide = frame[field].groupby([frame.index.normalize(), frame.index.hour]).first().unstack()
+        days[field] = wide
+    complete = days["wind"].notna().all(axis=1)
+    for field in days:
+        days[field] = days[field][complete]
+    assert all(d.shape[1] == 24 for d in days.values())
+    return days
 
 
 def _read_raw_tmy(latitude, longitude):
