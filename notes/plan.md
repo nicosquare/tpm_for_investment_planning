@@ -183,10 +183,18 @@ Discussion notes from 15 Oct 2026; items marked (to discuss) are open.
   candidate circuits, same time budget and hardware as the TPM MILP.
   Headline figure idea: solve time vs K for SAA-CC against the fixed TPM
   MILP, with out-of-sample violation probability for both.
-- **AC labels (stretch):** the TPM only consumes labels, so an AC simulator
-  (pandapower or PowerModels, since PyPSA has no AC-OPF) would leave the MILP
-  unchanged while SAA-CC over AC is a K-fold MINLP. Nonconvex AC-OPF gives
-  local solutions, so labels may be noisy.
+- **Staging (decided 16 Oct):** stage 1 is DC labels only. Decide on an AC
+  stage after seeing stage 1 results.
+  - Stage 1 simulator: PyPSA builds the network and is the reference; our own
+    Pyomo DC-OPF with shedding generates labels at volume if PyPSA is too slow
+    per solve, with a test that both agree on fixed (y, xi) pairs. The same
+    equations feed SAA-CC.
+  - AC stage (later): the TPM only consumes labels, so an AC simulator
+    (pandapower, PowerModels, or Pyomo + Ipopt; PyPSA has no AC-OPF) leaves
+    the MILP unchanged. AC truth would also show DC SAA-CC choosing plans that
+    fail under AC. Needs AC data (R, Q loads, voltage and Q limits, e.g.
+    Marecek's assumptions on Romero's topology); nonconvex AC-OPF gives local
+    solutions, so labels may be noisy (pessimistic shed).
 - **Main risk:** whether the SPN learns P(shed | y) over a large decision
   space from sampled designs. Probe it early (week 2).
 
