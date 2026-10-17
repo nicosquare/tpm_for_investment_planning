@@ -32,6 +32,7 @@ def main(argv=None) -> None:
     fit.add_argument("output_dir")
     fit.add_argument("--trial", type=int, default=0)
     fit.add_argument("--components", type=int, default=128)
+    fit.add_argument("--uncertainty", choices=("daily", "hourly"), default="daily")
     sweep = stages.add_parser("sweep", help="fit every (days, trial) on GPUs claimed as they free up")
     sweep.add_argument("train_dir")
     sweep.add_argument("val_dir")
@@ -39,6 +40,7 @@ def main(argv=None) -> None:
     sweep.add_argument("--days", type=_ints, required=True, help="training sizes in days, e.g. 50,100,200")
     sweep.add_argument("--trials", type=_ints, default=[0])
     sweep.add_argument("--components", type=int, default=128)
+    sweep.add_argument("--uncertainty", choices=("daily", "hourly"), default="daily")
     sweep.add_argument("--max-gpus", type=int, default=3)
     sweep.add_argument("--cores", type=_ints, default=list(range(70, 79)), help="CPU cores the workers may use")
     sweep.add_argument("--poll-seconds", type=int, default=60)
@@ -62,6 +64,7 @@ def main(argv=None) -> None:
     worker.add_argument("days", type=_ints)
     worker.add_argument("trials", type=_ints)
     worker.add_argument("components", type=int)
+    worker.add_argument("uncertainty", nargs="?", default="daily")
     args = parser.parse_args(argv)
 
     # Stage modules are imported lazily: OEL and torch imports are slow.
@@ -84,12 +87,12 @@ def main(argv=None) -> None:
     elif args.stage == "fit":
         from .model import fit_run
 
-        fit_run(args.train_dir, args.val_dir, args.days, args.output_dir, args.trial, args.components)
+        fit_run(args.train_dir, args.val_dir, args.days, args.output_dir, args.trial, args.components, args.uncertainty)
     elif args.stage == "sweep":
         from .sweep import run_sweep
 
         run_sweep(args.train_dir, args.val_dir, args.output_dir, args.days, args.trials, args.components,
-                  max_gpus=args.max_gpus, cores=args.cores, poll_seconds=args.poll_seconds)
+                  max_gpus=args.max_gpus, cores=args.cores, poll_seconds=args.poll_seconds, uncertainty=args.uncertainty)
     elif args.stage == "milp":
         import json
         from pathlib import Path
@@ -113,7 +116,7 @@ def main(argv=None) -> None:
     else:
         from .sweep import run_worker
 
-        run_worker(args.train_dir, args.val_dir, args.output_dir, args.days, args.trials, args.components)
+        run_worker(args.train_dir, args.val_dir, args.output_dir, args.days, args.trials, args.components, args.uncertainty)
 
 
 if __name__ == "__main__":

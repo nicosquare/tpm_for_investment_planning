@@ -64,17 +64,18 @@ def release_unfinished(jobs, worker: str | None = None) -> None:
             path.unlink()
 
 
-def run_worker(train_dir, val_dir, output_dir, days, trials, components) -> None:
+def run_worker(train_dir, val_dir, output_dir, days, trials, components, uncertainty="daily") -> None:
     """Inside one GPU worker: claim and fit jobs until none is left."""
     from .model import fit_run
 
     worker = os.environ["CUDA_VISIBLE_DEVICES"]
     for job in job_dirs(output_dir, days, trials):
         if claim(job, worker):
-            fit_run(train_dir, val_dir, int(job.parent.name[5:]), job, int(job.name[6:]), components)
+            fit_run(train_dir, val_dir, int(job.parent.name[5:]), job, int(job.name[6:]), components, uncertainty)
 
 
-def run_sweep(train_dir, val_dir, output_dir, days, trials, components, *, max_gpus=3, cores=range(70, 79), poll_seconds=60):
+def run_sweep(train_dir, val_dir, output_dir, days, trials, components, *, max_gpus=3, cores=range(70, 79), poll_seconds=60,
+              uncertainty="daily"):
     jobs = job_dirs(output_dir, days, trials)
     release_unfinished(jobs)  # a relaunch starts with no live worker
     log_dir = Path(output_dir)
@@ -83,7 +84,8 @@ def run_sweep(train_dir, val_dir, output_dir, days, trials, components, *, max_g
     workers: dict[str, tuple[subprocess.Popen, list[int]]] = {}
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so `kill` runs the cleanup below
     try:
-        _schedule(jobs, workers, train_dir, val_dir, output_dir, days, trials, components, max_gpus, cores, poll_seconds, log_dir)
+        _schedule(jobs, workers, train_dir, val_dir, output_dir, days, trials, components, max_gpus, cores, poll_seconds,
+                  log_dir, uncertainty)
     finally:  # stopping the scheduler stops its GPU workers too (they would otherwise keep running)
         for process, _ in workers.values():
             if process.poll() is None:
@@ -91,7 +93,8 @@ def run_sweep(train_dir, val_dir, output_dir, days, trials, components, *, max_g
     print(f"{time.strftime('%H:%M:%S')} sweep complete: {len(jobs)} fits", flush=True)
 
 
-def _schedule(jobs, workers, train_dir, val_dir, output_dir, days, trials, components, max_gpus, cores, poll_seconds, log_dir):
+def _schedule(jobs, workers, train_dir, val_dir, output_dir, days, trials, components, max_gpus, cores, poll_seconds,
+              log_dir, uncertainty):
     while not all((job / "fit.json").exists() for job in jobs):
         for uuid, (process, _) in list(workers.items()):
             if process.poll() is not None:
@@ -108,7 +111,7 @@ def _schedule(jobs, workers, train_dir, val_dir, output_dir, days, trials, compo
                 env = dict(os.environ, CUDA_VISIBLE_DEVICES=uuid, **{name: "1" for name in THREAD_VARIABLES})
                 command = ["taskset", "-c", ",".join(map(str, worker_cores)), sys.executable, "-m",
                            "tpm_for_investment_planning.case_a.cli", "sweep-worker", str(train_dir), str(val_dir),
-                           str(output_dir), ",".join(map(str, days)), ",".join(map(str, trials)), str(components)]
+                           str(output_dir), ",".join(map(str, days)), ",".join(map(str, trials)), str(components), uncertainty]
                 log = open(log_dir / f"worker-{uuid}.log", "a")
                 workers[uuid] = (subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT), worker_cores)
                 print(f"{time.strftime('%H:%M:%S')} claimed {uuid} on cores {worker_cores}", flush=True)

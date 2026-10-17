@@ -26,7 +26,7 @@ from tpm import (
 )
 
 HORIZON_STEPS = 24
-BATTERY, SOLAR, EVENT, GHI, LOAD = range(5)
+BATTERY, SOLAR, EVENT = range(3)
 
 TRAINING = dict(
     updates=1000,
@@ -49,8 +49,19 @@ def option_index(option_ids) -> dict[str, int]:
     return {o: i for i, o in enumerate(sorted(set(option_ids), key=lambda o: int(o.split("-")[1])))}
 
 
-def load_rows(study_dir: str | Path, sample_ids=None):
-    """Rows [battery, solar, y, daily GHI kWh/m2, daily load kWh] and the option indices."""
+# Uncertainty columns after [battery, solar, y]: daily totals (GHI kWh/m2, load kWh) or the hourly series
+# (GHI kWh/m2 and load kW per hour). sp-tpm's mixture needs at least one continuous column.
+UNCERTAINTY = ("daily", "hourly")
+
+
+def _floors(uncertainty: str) -> tuple[float, ...]:
+    # About 1% of each column's range: daily GHI ~0-9 kWh/m2, load ~30-130 kWh; hourly GHI ~0-1, load ~0-25 kW.
+    return (0.09, 1.0) if uncertainty == "daily" else (0.01,) * HORIZON_STEPS + (0.1,) * HORIZON_STEPS
+
+
+def load_rows(study_dir: str | Path, sample_ids=None, uncertainty: str = "daily"):
+    """Rows [battery, solar, y, uncertainty columns...] and the option indices."""
+    assert uncertainty in UNCERTAINTY, uncertainty
     study_dir = Path(study_dir)
     event = json.loads((study_dir / "manifest.json").read_text())["metadata"]["active_event_target"]
     columns = ["sample_id", "battery_option_id", "solar_option_id", event]
@@ -59,14 +70,11 @@ def load_rows(study_dir: str | Path, sample_ids=None):
     if sample_ids is not None:
         table = table[table.sample_id.isin(set(sample_ids))]
     batteries, solars = option_index(table.battery_option_id), option_index(table.solar_option_id)
+    ghi = table[[f"ghi_{t}" for t in range(HORIZON_STEPS)]].to_numpy() / 1000.0
+    load = table[[f"load_{t}" for t in range(HORIZON_STEPS)]].to_numpy()
+    uncertain = [ghi.sum(axis=1), load.sum(axis=1)] if uncertainty == "daily" else [*ghi.T, *load.T]
     rows = np.column_stack(
-        [
-            table.battery_option_id.map(batteries),
-            table.solar_option_id.map(solars),
-            table[event],
-            table[[f"ghi_{t}" for t in range(HORIZON_STEPS)]].sum(axis=1) / 1000.0,
-            table[[f"load_{t}" for t in range(HORIZON_STEPS)]].sum(axis=1),
-        ]
+        [table.battery_option_id.map(batteries), table.solar_option_id.map(solars), table[event], *uncertain]
     ).astype(np.float64)
     return torch.from_numpy(rows), batteries, solars
 
@@ -91,10 +99,10 @@ def empirical_risk(rows: torch.Tensor, shape: tuple[int, int]) -> np.ndarray:
     return k / n
 
 
-def model_config(components: int, shape: tuple[int, int]) -> CategoricalMixtureConfig:
-    # Gaussian floors at about 1% of each summary's range (GHI ~0-9 kWh/m2, load ~30-130 kWh).
+def model_config(components: int, shape: tuple[int, int], uncertainty: str = "daily") -> CategoricalMixtureConfig:
+    floors = _floors(uncertainty)
     return CategoricalMixtureConfig(
-        components, (BATTERY, SOLAR, EVENT), (*shape, 2), (GHI, LOAD), (0.09, 1.0)
+        components, (BATTERY, SOLAR, EVENT), (*shape, 2), tuple(range(3, 3 + len(floors))), floors
     )
 
 
@@ -102,7 +110,7 @@ def conditional_risk(model, shape: tuple[int, int]) -> np.ndarray:
     """P(y = 1 | battery, solar) for every configuration, with the fitted denominator."""
     device = next(model.parameters()).device
     b, s = np.meshgrid(range(shape[0]), range(shape[1]), indexing="ij")
-    panel = torch.zeros((b.size, 5), dtype=torch.float64, device=device)
+    panel = torch.zeros((b.size, model.config.feature_count), dtype=torch.float64, device=device)
     panel[:, BATTERY] = torch.tensor(b.ravel(), dtype=torch.float64)
     panel[:, SOLAR] = torch.tensor(s.ravel(), dtype=torch.float64)
     with torch.no_grad():
@@ -119,10 +127,10 @@ def cosine_learning_rate(update: int, policy: dict) -> float:
     )
 
 
-def fit(rows, validation_risk, *, components, shape, policy=TRAINING):
+def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily"):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation risk MAE (earliest on ties)."""
     torch.manual_seed(policy["seed"])
-    model = build_categorical_mixture(model_config(components, shape), device=rows.device)
+    model = build_categorical_mixture(model_config(components, shape, uncertainty), device=rows.device)
     initialize_categorical_mixture(
         model, rows, seed=policy["seed"], iterations=policy["lloyd_iterations"], pseudocount=policy["pseudocount"]
     )
@@ -159,7 +167,7 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING):
     return model, best, history
 
 
-def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128) -> None:
+def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128, uncertainty: str = "daily") -> None:
     """Fit on DAYS days of a training pool (trial 0: first days; t > 0: seeded draw), select on a validation pool.
 
     Writes risk.csv (per-configuration P(y=1 | x)), fit.json (selected checkpoint,
@@ -167,13 +175,13 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     """
     train_dir, val_dir, out = str(train_dir), str(val_dir), Path(out)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    rows, batteries, solars = load_rows(train_dir, training_days(train_dir, days, trial))
-    val_rows, val_batteries, val_solars = load_rows(val_dir)
+    rows, batteries, solars = load_rows(train_dir, training_days(train_dir, days, trial), uncertainty)
+    val_rows, val_batteries, val_solars = load_rows(val_dir, uncertainty=uncertainty)
     assert (batteries, solars) == (val_batteries, val_solars), "pools must share the design grid"
     shape = (len(batteries), len(solars))
     started = time.perf_counter()
     model, best, history = fit(
-        rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape
+        rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape, uncertainty=uncertainty
     )
     seconds = time.perf_counter() - started
 
@@ -187,7 +195,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     (out / "fit.json").write_text(
         json.dumps(
             dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
-                 components=components, device=device, fit_seconds=seconds, selected=best, history=history),
+                 components=components, uncertainty=uncertainty, device=device, fit_seconds=seconds, selected=best, history=history),
             indent=1,
         )
     )

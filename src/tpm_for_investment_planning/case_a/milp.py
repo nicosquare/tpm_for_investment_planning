@@ -37,8 +37,9 @@ def load_fit(fit_dir):
     batteries = list(dict.fromkeys(risk.battery_option_id))
     solars = list(dict.fromkeys(risk.solar_option_id))
     shape = (len(batteries), len(solars))
-    components = json.loads((fit_dir / "fit.json").read_text())["components"]
-    model = build_categorical_mixture(model_config(components, shape), device="cpu")
+    meta = json.loads((fit_dir / "fit.json").read_text())
+    config = model_config(meta["components"], shape, meta.get("uncertainty", "daily"))
+    model = build_categorical_mixture(config, device="cpu")
     model.load_state_dict(torch.load(fit_dir / "model.pt", map_location="cpu"))
     model.eval()
     costs = (
