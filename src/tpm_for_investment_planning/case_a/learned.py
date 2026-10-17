@@ -169,6 +169,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, *, subsample=200
     record = dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
                   uncertainty=uncertainty, device=device, subsample=min(subsample, len(rows)),
                   min_instances_fraction=min_instances_fraction, learn_spn=configuration, structure=structure,
+                  parameters=sum(p.numel() for p in model.parameters()),
                   admission=admission, structure_seconds=structure_seconds, refine_seconds=refine_seconds,
                   structure_only_validation_mae=float(np.abs(initial_risk - empirical_risk(val_rows, shape)).mean()),
                   policy=dict(policy), selected=best, history=history)
