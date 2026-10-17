@@ -66,7 +66,7 @@ def run_study(output_dir, load_seeds, *, chunk_days: int = 500, workers: int = 1
                 print(f"{count}/{len(jobs)} jobs done", flush=True)
 
 
-def summarize(output_dirs, output_csv, epsilons=(0.05, 0.01, 0.005)) -> pd.DataFrame:
+def summarize(output_dirs, output_csv, epsilons=(0.10, 0.05, 0.01)) -> pd.DataFrame:
     """Per configuration: days, P(failure day) with a Wilson 95% interval, cost; prints the eps optima."""
     rows = pd.concat(pd.read_parquet(path) for d in output_dirs for path in Path(d).glob("seed-*/chunk-*/config-*.parquet"))
     if "firm_mw6" in rows:  # never pool campaigns run with different bus-6 firm capacity

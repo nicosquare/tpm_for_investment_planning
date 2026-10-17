@@ -1,6 +1,6 @@
 # Case B instance: chance-constrained transmission expansion on Garver's 6-bus system
 
-Spec as of 16 Oct 2026 (demand replaced by a real-load model the same day). Defines the Case B instance from `notes/plan.md`:
+Spec as of 17 Oct 2026 (real-load demand 16 Oct; tau = 1% and Case A eps grid 17 Oct). Defines the Case B instance from `notes/plan.md`:
 what it is for, the network, what we decide, what is uncertain, how it was
 calibrated, and why each choice was made. Code: `tpm_for_investment_planning.case_b`
 (branch `study/case-b-probe`, PR #14); data in the git-ignored `data/`.
@@ -150,52 +150,44 @@ For each day and configuration we solve a DC dispatch (PyPSA, HiGHS):
 generators run anywhere between zero and their maximum (redispatch), line
 limits hold, and load is shed only as a last resort. A day is a **failure** if
 
-    shed energy over the day / demand energy over the day  >  tau = 0.1%
+    shed energy over the day / demand energy over the day  >  tau = 1%
 
-(about 11 MWh on an average day), mirroring Case A's shortfall ratio. eps =
-0.05 is the main setting, with 0.01 and 0.005 as a sweep.
+(about 110 MWh on an average day): the same event as Case A's shortfall ratio,
+with Case A's eps grid 0.10 / 0.05 / 0.01 (0.05 main).
 
-## Calibration (probe, 16 Oct 2026)
+## Calibration
 
-Before any learning, the instance must give a meaningful decision: some plans
-clearly unsafe, some safe, cheap ones near eps, and no shedding that no
-network could prevent. We simulated all 96 configurations on 500 random days
-for three splits of bus 6 (firm thermal + wind: 200 + 600, 300 + 400,
-400 + 300 MW) and three thresholds tau (0, 0.1%, 1%).
+**Probe (16 Oct, 500 days, stylised loads):** of three bus-6 splits (firm
+thermal + wind 200 + 600, 300 + 400, 400 + 300 MW) and three thresholds, 300 MW
+firm + 400 MW wind gave reliability rising in clear steps with the circuits
+out of bus 6 and no unavoidable floor; 200 MW firm plateaued at P 0.03-0.06 on
+calm cold days, 400 MW made wind matter less. The real-load model (16 Oct)
+left this structure unchanged on 500 days.
 
-Chosen: **300 MW firm + 400 MW wind, tau = 0.1%.** Reliability rises in clear
-steps with the number of circuits out of bus 6:
+**Reference (16-17 Oct, 20,814 day-scenarios per plan):** 500 days could not
+resolve the cost-80 plan at tau = 0.1% (0.046 on 500 days, 0.053 [0.050,
+0.056] in the reference), so eps 0.05 and 0.01 both gave cost 110. Raising the
+bus-6 firm capacity to 310-330 MW changed nothing (the limit on failure days is
+the network transfer and the southern supply, not bus-6 generation). Because
+the reference stores each day's shed ratio, tau was re-chosen without new
+simulation: plans fall into risk levels by cost (60: 0.20-0.35, 80: 0.03-0.11,
+110: 0.004-0.02, 140: about 0.002), so eps 0.10 and 0.05 share an optimum for
+every tau. **Chosen: tau = 1%, eps 0.10 / 0.05 / 0.01**, the same event and eps
+grid as Case A, with every optimum conclusive:
 
-| Circuits out of bus 6 (plus 1x 3-5) | Example plan | Cost | P(failure day) |
-|---|---|---|---|
-| 2 | 2x 2-6 | 80 | 0.042 |
-| 2 | 1x 4-6 + 1x 2-6 | 80 | 0.096 |
-| 3 | 3x 4-6, or 2x 4-6 + 1x 2-6 | 110 | 0.008 |
-| 4 | 2x 4-6 + 2x 2-6 | 140 | 0.002 |
+| eps | Optimal plan | Cost | P(failure day) [95% CI] | Closest competitor |
+|---|---|---|---|---|
+| 0.10 | 2x 2-6 + 3-5 | 80 | 0.0255 [0.0234, 0.0277] | cost-60 plans >= 0.20 |
+| 0.05 | 2x 2-6 + 3-5 | 80 | 0.0255 [0.0234, 0.0277] | 1x 4-6 + 1x 2-6 + 3-5, same cost, 0.0554 |
+| 0.01 | 1x 4-6 + 2x 2-6 + 3-5 | 110 | 0.0063 [0.0054, 0.0075] | cheaper cost-80 plans >= 0.0255 |
 
-What this gives the study:
-
-- **Different eps, different answers:** eps 0.05 / 0.01 / 0.005 give optimal
-  plans of cost 80 / 110 / 140.
-- **A close call at eps = 0.05:** the cheapest plan sits at 0.042. With 500
-  days the uncertainty is about +-0.009, so the reference must use many more
-  days near eps, and small-K SAA can easily get it wrong.
-- **Topology matters, not just the count:** at the same cost, 2x 2-6 is
-  twice as safe as 1x 4-6 + 1x 2-6.
-- **No unavoidable floor:** shedding that no plan prevents happens on at most
-  0.4% of days.
-
-Rejected splits: with 200 MW firm, most plans plateau at P 0.03-0.06 (calm
-cold days need more than bus 6 can deliver), so feasibility near eps is
-decided by noise; 400 MW firm behaves like 300 MW but wind matters less.
-Rejected thresholds: tau = 0 counts negligible shedding; tau = 1% makes the
-cheapest plan look comfortably safe (0.014).
-
-Re-check with the real-load model (16 Oct, 500 days,
-`data/case_b/probe/calibration_real_load.csv`): the structure is unchanged.
-2x 2-6 + 3-5 (cost 80) has P = 0.046, 1x 4-6 + 1x 2-6 + 3-5 (cost 80) 0.096;
-eps 0.05 / 0.01 / 0.005 still give optimal costs 80 / 110 / 140; the floor
-is 0.002.
+What this gives the study: at the main eps = 0.05 two plans of equal cost
+differ only in topology (0.026 vs 0.055), so a method must get the network
+right, not just the budget; eps = 0.01 needs a more expensive plan; the
+unavoidable floor is 0.001. Rejected: tau = 0.15% (distinct optima for 0.05 /
+0.01 / 0.005, but the cost-80 plan at 0.0488 is a statistical tie with 0.05);
+tau = 0.2-0.3% with eps 0.004 (near-ties at the smallest eps); keeping tau =
+0.1% with eps 0.06 / 0.02 / 0.005 (non-standard eps).
 
 ## How data are generated and methods compared
 
@@ -227,8 +219,8 @@ is 0.002.
 | Scenario | One real weather day | Weather drives the risk; days keep the cold-calm link | Single peak-hour snapshots |
 | Weather source | Real PVGIS hourly ERA5 days, Husum 2005-2023 | OEL's model fitted on a typical year lost seasonality and split samples into two wind regimes | OEL fitted model; resampling the 365 typical-year days |
 | Wind location | Bus 6 (north hub), replacing part of its thermal | Makes the north-south export depend on the weather | Bus 3 (earlier idea); bus 6 without reducing thermal (wind would only be curtailed) |
-| Demand | Load model fitted on real TSO-zone load (OPSD/ENTSO-E 2015-2020), real residual days drawn jointly across zones, plus a future-heating term; one zone per bus, scaled at the 99th percentile | Real level, shape, variability and spatial correlation, while keeping all 6,938 weather days; heating term keeps the electrified-future stress | Stylised building + industry shapes (replaced 16 Oct: too smooth to defend); national curve for every bus (perfectly correlated); real load only for its 2,081 days (too few for eps = 0.005); the same model inside OEL (possible later) |
-| Event | Shed energy ratio > 0.1% | Mirrors Case A; keeps near-eps plans | tau = 0; tau = 1% |
+| Demand | Load model fitted on real TSO-zone load (OPSD/ENTSO-E 2015-2020), real residual days drawn jointly across zones, plus a future-heating term; one zone per bus, scaled at the 99th percentile | Real level, shape, variability and spatial correlation, while keeping all 6,938 weather days; heating term keeps the electrified-future stress | Stylised building + industry shapes (replaced 16 Oct: too smooth to defend); national curve for every bus (perfectly correlated); real load only for its 2,081 days (too few to resolve small eps); the same model inside OEL (possible later) |
+| Event | Shed energy ratio > 1%, eps 0.10 / 0.05 / 0.01 | Same event and eps grid as Case A; every reference optimum conclusive; topology decides at eps = 0.05 (17 Oct) | tau = 0.1% (cost-80 plan at 0.053, so eps 0.05 and 0.01 coincide); tau = 0.15% (statistical tie at 0.05); tau = 0 |
 | Training design | All 96 configurations per sampled day; fitted denominator | Same as Case A | Known denominator (kept as a possible ablation) |
 | Reference | Adaptive Monte Carlo, frozen before fits | Resolves plans near eps | Fixed 2,000 or 10,000 days |
 

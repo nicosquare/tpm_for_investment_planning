@@ -12,7 +12,7 @@ def test_summary_pools_job_files_and_finds_the_cheapest_feasible_plan(tmp_path):
         for k, failures in ((cheap, 30), (safe, 0)):
             path = study.job_path(tmp_path, seed, 0, k)
             path.parent.mkdir(parents=True, exist_ok=True)
-            ratios = [0.01] * failures + [0.0] * (100 - failures)
+            ratios = [2 * garver.TAU] * failures + [0.0] * (100 - failures)
             pd.DataFrame({"date": pd.date_range("2005-01-01", periods=100), "shed_ratio": ratios, "seed": seed,
                           "config_index": k, **configs[k]}).to_parquet(path, index=False)
 
