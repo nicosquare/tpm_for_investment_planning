@@ -33,3 +33,19 @@ def test_two_level_mixture_recovers_known_risk():
         panel = torch.tensor([[b, s, y] + [0.0] * (2 * HORIZON_STEPS) for b in range(2) for s in range(2) for y in range(2)],
                              dtype=torch.float64)
         assert abs(float(model.log_prob(panel, observed_xi=False).exp().sum()) - 1.0) < 1e-9
+
+
+def test_three_level_mixture_recovers_known_risk_and_normalizes():
+    from tpm_for_investment_planning.case_a.hierarchical import correlation_tree, fit_three
+
+    rows, truth = _rows()
+    tree = correlation_tree(rows, 3, 2)
+    assert sorted(c for g in tree for sub in g for c in sub) == list(range(3, 3 + 2 * HORIZON_STEPS))
+    policy = dict(TRAINING, updates=150, batch_size=3000, microbatch=3000)
+    model, best, history = fit_three(rows, truth, components=8, shape=(2, 2), groups=3, subgroups=2, inner=2, leaves=2,
+                                     policy=policy)
+    assert np.abs(conditional_risk(model, (2, 2)) - truth).max() < 0.08
+    with torch.no_grad():
+        panel = torch.tensor([[b, s, y] + [0.0] * (2 * HORIZON_STEPS) for b in range(2) for s in range(2) for y in range(2)],
+                             dtype=torch.float64)
+        assert abs(float(model.log_prob(panel, observed_xi=False).exp().sum()) - 1.0) < 1e-9
