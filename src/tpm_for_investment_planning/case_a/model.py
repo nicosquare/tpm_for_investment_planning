@@ -128,8 +128,9 @@ def empirical_risk(rows: torch.Tensor, shape: tuple[int, int]) -> np.ndarray:
     return k / n
 
 
-def model_config(components: int, shape: tuple[int, int], uncertainty: str = "daily") -> CategoricalMixtureConfig:
-    floors, (_, with_month) = _floors(uncertainty), _parse(uncertainty)
+def model_config(components: int, shape: tuple[int, int], uncertainty: str = "daily",
+                 floor_scale: float = 1.0) -> CategoricalMixtureConfig:
+    floors, (_, with_month) = tuple(floor_scale * f for f in _floors(uncertainty)), _parse(uncertainty)
     categorical = (*shape, 2, 12) if with_month else (*shape, 2)
     first = len(categorical)
     return CategoricalMixtureConfig(
@@ -185,10 +186,11 @@ def _tempered_step(model, optimizer, rows, *, microbatch, gradient_clip_norm, un
     model.project()
 
 
-def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", uncertainty_weight=1.0):
+def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", uncertainty_weight=1.0,
+        floor_scale=1.0):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation risk MAE (earliest on ties)."""
     torch.manual_seed(policy["seed"])
-    model = build_categorical_mixture(model_config(components, shape, uncertainty), device=rows.device)
+    model = build_categorical_mixture(model_config(components, shape, uncertainty, floor_scale), device=rows.device)
     initialize_categorical_mixture(
         model, rows, seed=policy["seed"], iterations=policy["lloyd_iterations"], pseudocount=policy["pseudocount"]
     )
@@ -230,7 +232,7 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertaint
 
 
 def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128, uncertainty: str = "daily",
-            uncertainty_weight: float = 1.0) -> None:
+            uncertainty_weight: float = 1.0, policy=TRAINING, floor_scale: float = 1.0) -> None:
     """Fit on DAYS days of a training pool (trial 0: first days; t > 0: seeded draw), select on a validation pool.
 
     Writes risk.csv (per-configuration P(y=1 | x)), fit.json (selected checkpoint,
@@ -245,7 +247,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     started = time.perf_counter()
     model, best, history = fit(
         rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape, uncertainty=uncertainty,
-        uncertainty_weight=uncertainty_weight,
+        uncertainty_weight=uncertainty_weight, policy=policy, floor_scale=floor_scale,
     )
     seconds = time.perf_counter() - started
 
@@ -259,7 +261,8 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     (out / "fit.json").write_text(
         json.dumps(
             dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
-                 components=components, uncertainty=uncertainty, uncertainty_weight=uncertainty_weight, device=device, fit_seconds=seconds, selected=best, history=history),
+                 components=components, uncertainty=uncertainty, uncertainty_weight=uncertainty_weight, floor_scale=floor_scale,
+                 learning_rate=policy["learning_rate"], device=device, fit_seconds=seconds, selected=best, history=history),
             indent=1,
         )
     )
