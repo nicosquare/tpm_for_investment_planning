@@ -71,7 +71,7 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/external/opsd/time_series_60min_singleindex.csv` | ENTSO-E TSO-zone load (OPSD 2020-10-06) | download | done |
 | `data/case_b/reference` | reference: 96 plans x 6,938 days x load seeds 0, 1, 2 | `case-b study data/case_b/reference --load-seeds 0,1,2` | done |
 | `data/case_b/reference_summary.csv` | P(failure day) per plan at tau = 1% | `case-b reference` | done |
-| `data/case_b/train-s10`, `val-s20` | training / validation pools: all days, load seeds 10 / 20 | driver `data/case_b/pools.sh` | done 17 Oct 09:44 |
+| `data/case_b/train-s10`, `val-s20` | training / validation pools: all days, load seeds 10 / 20 | driver `data/case_b/pools.sh` (ran from the since-removed `-caseb` worktree; `case-b study` from any checkout reproduces it) | done 17 Oct 09:44 |
 | `data/case_b/tpm-explore/` | TPM variants (K, selection, bus-6 feature) on 2,000 days | driver `data/case_b/tpm-explore.sh` (from the Case B TPM worktree) | done 17 Oct 09:49 |
 | `data/case_b/probe/` | calibration probes, firm re-tuning, SAA scaling probe | scripts in that folder | done |
 
@@ -81,8 +81,7 @@ their interpretation belong in `notes/case_a_instance.md` and
 |---|---|---|---|
 | `tpm_for_investment_planning` | `main` (or a short-lived branch) | main checkout; Case A runs launch from here | never |
 | `tpm_for_investment_planning-ablation` | `study/case-a-uncertainty-ablation` | `--uncertainty daily|hourly` option and the tempered likelihood (unpushed); the hourly screen runs from here | after its PR merges, not while the screen runs |
-| `tpm_for_investment_planning-caseb-tpm` | `study/case-b-tpm` | Case B TPM `case_b/model.py` (uncommitted) | after its PR merges |
-| `tpm_for_investment_planning-caseb` | `study/case-b-real-load` (merged, #15) | ran the Case B reference and pools | now (nothing runs from it) |
+| `tpm_for_investment_planning-caseb-tpm` | `study/case-b-tpm` (pushed, no PR yet) | Case B TPM `case_b/model.py`; next: MILP attachment and the TPM vs SAA campaign | after its PR merges |
 | `.claude/worktrees/case-b-plan`, `case-b-probe` | merged #11, #14 | another session's | when that session is done |
 
 Remove with `git worktree remove <folder>` and delete merged local branches
