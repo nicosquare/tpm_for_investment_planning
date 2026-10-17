@@ -61,6 +61,8 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/fits/sweep-k128` | same campaign on the 2,000-day pool | superseded | keep for the record |
 | `data/fits/ablation-hourly` | hourly uncertainty columns, 10 trials x {100, 500, 2000}, K = 128 | driver `data/fits/ablation-hourly.sh` (from the ablation worktree) | done 17 Oct 11:52 |
 | `data/fits/explore-hourly` | screen of hourly-uncertainty variants (K 512 / 1024; tempered weight 2/48, 0.25, 0 at K 256), 500 and 2,000 days x 3 trials; `score.py` enumerates each fit's exact risk | `launch.sh` (3 queues, one GPU each, from the ablation worktree) | running since 17 Oct 12:08 |
+| `data/fits/explore-structure/S2-K256-G6-J4` | two-level mixture (top: design, event; 6 correlation groups of hourly columns, 4 inner components each), {100, 500, 2,000} days x trials 0-2 | `run_s2.py "K:G:J:days:trial;..."` from the ablation worktree, 3 queues (GPUs 7257c09c / 997e881a / d32809ef, cores 70-75), logs `explore-hourly/s2a-*.log`; resumable per job (`fit.json`) | running since 17 Oct |
+| `data/fits/explore-structure/S3-K256-G6-S3-J4-L{4,8}` | three-level mixture (each group split into 3 sub-groups, 4 or 8 leaf components), 500 days, trial 0 | `run_s3.py "K:G:S:J:L:days:trial;..."` from the ablation worktree (GPUs d7e40ce5 / 7ae42da2, cores 76-79), logs `explore-hourly/s3-*.log`; resumable per job | running since 17 Oct |
 | `data/archive-pre-residual-days/`, `data/archive-grid-150/` | earlier instances (smooth load; 150 designs) | | archive |
 
 ### Case B (Garver G1, real-load model, tau = 1%)
@@ -80,7 +82,7 @@ their interpretation belong in `notes/case_a_instance.md` and
 | Folder | Branch | Purpose | When to remove |
 |---|---|---|---|
 | `tpm_for_investment_planning` | `main` (or a short-lived branch) | main checkout; Case A runs launch from here | never |
-| `tpm_for_investment_planning-ablation` | `study/case-a-uncertainty-ablation` | `--uncertainty daily|hourly` option and the tempered likelihood (unpushed); the hourly screen runs from here | after its PR merges, not while the screen runs |
+| `tpm_for_investment_planning-ablation` | `study/case-a-uncertainty-ablation` | `--uncertainty daily|hourly` option and the tempered likelihood (unpushed), two- and three-level mixtures; the structure screens run from here | after its PR merges, not while the screen runs |
 | `tpm_for_investment_planning-caseb-tpm` | `study/case-b-tpm` (pushed, no PR yet) | Case B TPM `case_b/model.py`; next: MILP attachment and the TPM vs SAA campaign | after its PR merges |
 
 Remove with `git worktree remove <folder>` and delete merged local branches
