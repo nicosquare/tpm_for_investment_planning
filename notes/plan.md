@@ -112,13 +112,13 @@ The instance, its calibration and the reasons for each choice are in
 
 - **Problem:** cheapest set of transmission circuits on Garver's 6-bus system
   (Romero 2002 data) such that P(failure day | circuits) <= eps, where a
-  failure day sheds more than 0.1% of its demand. Investment cost only.
+  failure day sheds more than 1% of its demand (as Case A). Investment cost only.
 - **Instance (G1, calibrated 16 Oct):** stylised north-south case after
   Germany. Bus 6 is a north hub with 300 MW firm + 400 MW wind; 8 candidate
   circuits on 5 corridors, counted per corridor (96 configurations). One
   scenario is one real weather day at Husum 2005-2023 (PVGIS hourly ERA5),
   which sets wind and per-bus demand (buildings + heating + industry).
-  eps 0.05 / 0.01 / 0.005 give optimal plans of cost 80 / 110 / 140.
+  eps 0.10 / 0.05 / 0.01 (as Case A) give optimal plans of cost 80 / 80 / 110.
 - **Tools:** PyPSA (DC dispatch with load shedding), `sp-tpm` (TPM and MILP),
   SAA-CC in Pyomo; code in `src/tpm_for_investment_planning/case_b/`.
 - **Steps:** G1 exact study (96 configurations, full reference); G2 larger

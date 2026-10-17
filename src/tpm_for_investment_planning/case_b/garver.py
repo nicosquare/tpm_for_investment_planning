@@ -45,10 +45,11 @@ CORRIDORS = {
 # G1 candidate set (plan, 16 Oct): maximum circuits added per corridor -> 4*3*2*2*2 = 96 networks.
 CANDIDATES = {"4-6": 3, "2-6": 2, "3-5": 1, "2-5": 1, "5-6": 1}
 
-# G1 calibration (probe, 16 Oct; data/case_b/probe/calibration.csv): bus 6 = firm + wind, event = daily
-# shed energy / demand > TAU. Reliability steps with circuits out of bus 6, with a near-zero floor.
+# G1 calibration (reference, 17 Oct; notes/case_b_instance.md): bus 6 = firm + wind; a day fails when its
+# shed energy / demand > TAU = 1%, the same event as Case A's shortfall ratio, with Case A's eps grid
+# (0.10 / 0.05 / 0.01 -> optimal costs 80 / 80 / 110).
 FIRM_MW6, WIND_MW6 = 300.0, 400.0
-TAU = 0.001
+TAU = 0.01
 
 SHED_COST = 1e4  # per MWh; far above any generation cost, so shedding is the last resort
 GEN_COST = 1.0  # shortcut: uniform thermal cost, replace with real costs if dispatch cost matters
