@@ -40,3 +40,20 @@ def test_hourly_uncertainty_columns_fit_and_query():
 
     assert model_config(8, shape, "hourly").feature_count == 3 + 2 * HORIZON_STEPS
     assert np.abs(conditional_risk(model, shape) - truth).max() < 0.08
+
+
+def test_tempered_log_prob_reduces_to_the_joint_likelihood_and_reweights_the_uncertainty_block():
+    from tpm_for_investment_planning.case_a.model import model_config, tempered_log_prob
+    from tpm import build_categorical_mixture, initialize_categorical_mixture
+
+    rng = np.random.default_rng(4)
+    n = 500
+    rows = torch.tensor(np.column_stack([rng.integers(0, 2, n), rng.integers(0, 2, n), rng.integers(0, 2, n),
+                                         rng.normal(5, 1, n), rng.normal(80, 10, n)]), dtype=torch.float64)
+    model = build_categorical_mixture(model_config(4, (2, 2)), device="cpu")
+    initialize_categorical_mixture(model, rows, seed=0, iterations=5, pseudocount=0.5)
+
+    with torch.no_grad():
+        assert torch.allclose(tempered_log_prob(model, rows, 1.0), model.log_prob(rows))
+        decisions_only = model.log_prob(rows, observed=(0, 1, 2))
+        assert torch.allclose(tempered_log_prob(model, rows, 0.0), decisions_only)

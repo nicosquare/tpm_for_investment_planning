@@ -20,6 +20,7 @@ import pyarrow.dataset as ds
 import torch
 from tpm import (
     CategoricalMixtureConfig,
+    categorical_mixture_parameters,
     build_categorical_mixture,
     categorical_mixture_step,
     initialize_categorical_mixture,
@@ -127,7 +128,34 @@ def cosine_learning_rate(update: int, policy: dict) -> float:
     )
 
 
-def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily"):
+def tempered_log_prob(model, rows, uncertainty_weight: float):
+    """Joint log-likelihood with the Gaussian (uncertainty) block's log-density scaled by uncertainty_weight
+    inside each component; the decision and event columns keep weight 1. Weight 1 is the plain joint likelihood."""
+    parameters = categorical_mixture_parameters(model)
+    cfg = model.config
+    terms = torch.log_softmax(parameters["mixture_logits"], 0).expand(len(rows), -1)
+    for logits, index in zip(parameters["category_logits"], cfg.categorical_indices):
+        terms = terms + torch.log_softmax(logits, 1)[:, rows[:, index].long()].T
+    d = rows[:, list(cfg.gaussian_indices)]
+    loc, log_scale = parameters["gaussian_location"], parameters["gaussian_log_scale"]
+    precision = torch.exp(-2 * log_scale)
+    gaussian = -0.5 * (d * d) @ precision.T + d @ (loc * precision).T
+    gaussian = gaussian - 0.5 * (loc * loc * precision + 2 * log_scale + math.log(2 * math.pi)).sum(1)
+    return torch.logsumexp(terms + uncertainty_weight * gaussian, 1)
+
+
+def _tempered_step(model, optimizer, rows, *, microbatch, gradient_clip_norm, uncertainty_weight):
+    """One update of the tempered joint likelihood (sp-tpm's categorical_mixture_step, reweighted)."""
+    optimizer.zero_grad(set_to_none=True)
+    for part in rows.split(microbatch):
+        loss = -tempered_log_prob(model, part, uncertainty_weight).sum() / len(rows)
+        loss.backward()
+    torch.nn.utils.clip_grad_norm_(model.parameters(), gradient_clip_norm, error_if_nonfinite=True)
+    optimizer.step()
+    model.project()
+
+
+def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", uncertainty_weight=1.0):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation risk MAE (earliest on ties)."""
     torch.manual_seed(policy["seed"])
     model = build_categorical_mixture(model_config(components, shape, uncertainty), device=rows.device)
@@ -157,9 +185,13 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertaint
         position += policy["batch_size"]
         optimizer.param_groups[0]["lr"] = cosine_learning_rate(update, policy)
         model.train()
-        categorical_mixture_step(
-            model, optimizer, batch, microbatch=policy["microbatch"], gradient_clip_norm=policy["gradient_clip_norm"]
-        )
+        if uncertainty_weight == 1.0:
+            categorical_mixture_step(
+                model, optimizer, batch, microbatch=policy["microbatch"], gradient_clip_norm=policy["gradient_clip_norm"]
+            )
+        else:
+            _tempered_step(model, optimizer, batch, microbatch=policy["microbatch"],
+                           gradient_clip_norm=policy["gradient_clip_norm"], uncertainty_weight=uncertainty_weight)
         if update % policy["validation_interval"] == 0 or update == policy["updates"]:
             model.eval()
             validate(update)
@@ -167,7 +199,8 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertaint
     return model, best, history
 
 
-def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128, uncertainty: str = "daily") -> None:
+def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128, uncertainty: str = "daily",
+            uncertainty_weight: float = 1.0) -> None:
     """Fit on DAYS days of a training pool (trial 0: first days; t > 0: seeded draw), select on a validation pool.
 
     Writes risk.csv (per-configuration P(y=1 | x)), fit.json (selected checkpoint,
@@ -181,7 +214,8 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     shape = (len(batteries), len(solars))
     started = time.perf_counter()
     model, best, history = fit(
-        rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape, uncertainty=uncertainty
+        rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape, uncertainty=uncertainty,
+        uncertainty_weight=uncertainty_weight,
     )
     seconds = time.perf_counter() - started
 
@@ -195,7 +229,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     (out / "fit.json").write_text(
         json.dumps(
             dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
-                 components=components, uncertainty=uncertainty, device=device, fit_seconds=seconds, selected=best, history=history),
+                 components=components, uncertainty=uncertainty, uncertainty_weight=uncertainty_weight, device=device, fit_seconds=seconds, selected=best, history=history),
             indent=1,
         )
     )
