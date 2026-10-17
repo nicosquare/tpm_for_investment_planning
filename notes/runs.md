@@ -60,6 +60,7 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/fits/sweep-k128-pool10k` | campaign: 30 trials x {50..2000} days, K = 128, daily columns, 540 MILPs, `evaluation.csv` | driver `data/fits/campaign-pool10k.sh` | done 17 Oct 11:33 |
 | `data/fits/sweep-k128` | same campaign on the 2,000-day pool | superseded | keep for the record |
 | `data/fits/ablation-hourly` | hourly uncertainty columns, 10 trials x {100, 500, 2000}, K = 128 | driver `data/fits/ablation-hourly.sh` (from the ablation worktree) | done 17 Oct 11:52 |
+| `data/fits/explore-hourly` | screen of hourly-uncertainty variants (K 512 / 1024; tempered weight 2/48, 0.25, 0 at K 256), 500 and 2,000 days x 3 trials; `score.py` enumerates each fit's exact risk | `launch.sh` (3 queues, one GPU each, from the ablation worktree) | running since 17 Oct 12:08 |
 | `data/archive-pre-residual-days/`, `data/archive-grid-150/` | earlier instances (smooth load; 150 designs) | | archive |
 
 ### Case B (Garver G1, real-load model, tau = 1%)
@@ -79,7 +80,7 @@ their interpretation belong in `notes/case_a_instance.md` and
 | Folder | Branch | Purpose | When to remove |
 |---|---|---|---|
 | `tpm_for_investment_planning` | `main` (or a short-lived branch) | main checkout; Case A runs launch from here | never |
-| `tpm_for_investment_planning-ablation` | `study/case-a-uncertainty-ablation` | `--uncertainty daily|hourly` option (unpushed) | after its PR merges |
+| `tpm_for_investment_planning-ablation` | `study/case-a-uncertainty-ablation` | `--uncertainty daily|hourly` option and the tempered likelihood (unpushed); the hourly screen runs from here | after its PR merges, not while the screen runs |
 | `tpm_for_investment_planning-caseb-tpm` | `study/case-b-tpm` | Case B TPM `case_b/model.py` (uncommitted) | after its PR merges |
 | `tpm_for_investment_planning-caseb` | `study/case-b-real-load` (merged, #15) | ran the Case B reference and pools | now (nothing runs from it) |
 | `.claude/worktrees/case-b-plan`, `case-b-probe` | merged #11, #14 | another session's | when that session is done |
