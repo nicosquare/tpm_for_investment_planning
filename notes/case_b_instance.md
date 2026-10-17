@@ -195,22 +195,188 @@ tau = 0.2-0.3% with eps 0.004 (near-ties at the smallest eps); keeping tau =
   (common random days, as in Case A). One PyPSA solve covers many days,
   because hours are independent (no storage): about 2.8 ms per simulated
   hour, so 96 configurations x 500 days take about 8 minutes on 10 cores.
-- **Reference (truth):** about 2,000 days per configuration, plus extra days
-  (up to all 6,938) for configurations near eps; frozen before any fit.
+- **Reference (truth):** every configuration on all 6,938 weather days with
+  three independent load draws (20,814 day-scenarios per plan;
+  `case-b study data/case_b/reference --load-seeds 0,1,2`), frozen before any
+  fit. The reference and the later training/SAA samples share the finite
+  weather record (with independent load draws), so the truth is the risk over
+  that 2005-2023 climate.
 - **TPM:** fitted on (configuration, failure) rows from sampled days, as in
   Case A (joint model, fitted numerator and denominator, `sp-tpm` MILP
   encoding).
 - **SAA baseline:** K days, one DC power-flow copy each, with big-M on every
-  candidate circuit and a binary per day; same time budget and hardware.
+  candidate circuit and a binary per day; same solver, time budget and
+  hardware as the TPM MILP. Full description in the next section.
 - **Reported:** true feasibility and cost of each returned plan against the
   reference, solve time and formulation size vs K, and information used
   (days, simulator calls), as in Case A.
+
+## SAA baseline: chance-constrained MILP over K sampled days
+
+Code: `tpm_for_investment_planning.case_b.saa` (`build`, `solve`); test:
+`tests/test_case_b_saa.py`.
+
+### What it is
+
+The sample-average approximation of the chance constraint: take K sampled days
+(weather + load), embed the network's operation on every one of them in a
+single MILP, and require the plan to fail on at most a fraction eps of those
+days. It is the standard way to solve a chance-constrained TNEP without a
+learned model, and what the TPM is compared against. Its size grows with K;
+the TPM MILP's does not.
+
+### Notation
+
+| Symbol | Meaning |
+|---|---|
+| c, j | candidate corridor c (4-6, 2-6, 3-5, 2-5, 5-6) and its j-th candidate circuit, j = 1..m_c |
+| x_cj | binary: circuit j of corridor c is built |
+| cost_c, x_c, F_c | cost per circuit, reactance (p.u.), rating (MW) of corridor c |
+| k = 1..K, t = 1..24 | sampled day and hour; (k, t) is one snapshot |
+| z_k | binary: day k is allowed to be a failure |
+| theta_bkt | voltage angle of bus b (rad); bus 1 is the reference (theta = 0) |
+| g_bkt, w_kt, s_bkt | thermal generation, wind at bus 6, load shed at bus b (MW) |
+| f_lkt, f_cjkt | flow on existing corridor l and on candidate circuit (c, j) (MW) |
+| d_bkt, D_k | load at bus b; total demand of day k (MWh, hourly steps) |
+| cf_kt | wind capacity factor at bus 6 |
+| e_l | existing circuits on corridor l (Garver: one each on 1-2, 1-4, 1-5, 2-3, 2-4, 3-5) |
+| BASE | 100 MVA (p.u. base) |
+
+### Formulation
+
+    minimise   sum_c cost_c sum_j x_cj                                (investment cost)
+
+    subject to
+      x_cj in {0,1},   x_c1 >= x_c2 >= ... >= x_c,m_c                 (symmetry breaking)
+      z_k  in {0,1},   sum_k z_k <= floor(eps K)                       (at most eps K failure days)
+
+      for every snapshot (k, t):
+        theta_1kt = 0
+        existing corridor l = (i,j):   f_lkt = e_l BASE / x_l (theta_ikt - theta_jkt),   |f_lkt| <= e_l F_l
+        candidate circuit (c,j) on (i,j):
+                   |f_cjkt - BASE / x_c (theta_ikt - theta_jkt)| <= M_c (1 - x_cj)
+                   |f_cjkt| <= F_c x_cj
+        generation:  0 <= g_1kt <= 150,  0 <= g_3kt <= 360,  0 <= g_6kt <= 300 (firm),
+                     0 <= w_kt <= 400 cf_kt
+        shedding:    0 <= s_bkt <= d_bkt
+        balance at every bus b:  generation + inflows - outflows + s_bkt = d_bkt
+
+      for every day k:
+        sum_t sum_b s_bkt <= tau D_k + D_k z_k                         (tau = 1%)
+
+- **Objective:** investment cost only, as in the TPM problem; sum_j x_cj is
+  the circuit count n_c, so this is sum_c cost_c n_c.
+- **Symmetry breaking:** parallel circuits on a corridor are identical, so
+  without the ordering every count would have several equivalent binary
+  encodings (3 for "two circuits on 4-6") and branch-and-bound would explore
+  all of them.
+- **Angles:** DC power flow (linearised AC: voltage magnitudes 1, no losses,
+  sin(dtheta) ~ dtheta) needs the angles so that flows split by reactance
+  (Kirchhoff's voltage law). They are free variables with no cost; only
+  differences matter.
+- **Disjunctive candidate circuits:** if x_cj = 1 the first constraint is an
+  equality (the circuit obeys the power-flow law) and the second its rating;
+  if x_cj = 0 the flow is forced to zero and the angle law is switched off.
+- **Daily failure:** z_k = 0 forces day k's shed energy below tau D_k; z_k = 1
+  relaxes it.
+
+### Why it is the simulator's question
+
+The simulator labels a day a failure when the minimum possible shed energy
+(PyPSA DC dispatch with redispatch and shedding as last resort) exceeds tau
+D_k. The MILP chooses each day's dispatch freely, so for a given plan a day
+can have z_k = 0 exactly when that minimum is at most tau D_k. Hence the MILP
+returns the cheapest plan with at most floor(eps K) failure days among the K
+days, which is SAA by counting simulator labels. Generation costs are
+irrelevant here (investment-only objective; dispatch only has to exist).
+
+### Big-M
+
+For an unbuilt circuit (c, j) the disjunctive constraint must never bind, so
+M_c >= BASE / x_c x max |theta_i - theta_j| over every dispatch that can occur
+without that circuit. Too small cuts off valid dispatches (SAA too
+pessimistic); too large weakens the relaxation (slower solves). We use the
+shortest-path bound of Binato, Pereira and Granville (2001): along any path of
+existing lines the angle difference is at most sum F_l x_l / BASE, so the
+shortest such path bounds |theta_i - theta_j|. Bus 6 has no existing lines;
+its angle is tied to the rest only through built candidate corridors to bus 6,
+each of which caps its own difference at F x / BASE, so its bound is the
+largest of these paths (if no corridor to bus 6 is built, theta_6 is free and
+the constraint holds for any M).
+
+| Candidate | Max angle difference without it | M_c | Rating |
+|---|---|---|---|
+| 4-6 | 1.156 rad | 385 MW | 100 MW |
+| 2-6 | 0.876 rad | 292 MW | 100 MW |
+| 3-5 | 0.200 rad | 100 MW | 100 MW |
+| 2-5 | 0.400 rad | 129 MW | 100 MW |
+| 5-6 | 0.980 rad | 161 MW | 78 MW |
+
+These are worst-case bounds, not operating points; angle differences above
+about 0.5 rad would be outside the DC approximation's comfort zone, but the
+bound only has to be valid.
+
+### Size
+
+Per day (24 snapshots): about 700 continuous variables, about 1,050
+constraints and 1 binary; plus 8 circuit binaries overall. K = 100 gives about
+70,000 variables and 106,000 constraints.
+
+### Implementation choices
+
+| Choice | Decision | Why | Alternative |
+|---|---|---|---|
+| Modelling layer | gurobipy | Same layer, solver, settings and hardware as the TPM MILP (sp-tpm's `categorical_gurobi`), so differences come from the formulations; building large models in gurobipy is much faster than in Pyomo | Pyomo (solver independence and OEL alignment, but slow to build at large K and still Gurobi-only on the TPM side) |
+| Big-M | Shortest-path bound | Valid by construction and much tighter than a uniform angle box | Angle bounds abs(theta) <= theta_max with M = 2 theta_max / x (simple but loose) |
+| Circuit variables | One binary per circuit with ordering | Each circuit needs its own disjunctive flow | Integer counts with linking (still needs per-circuit flows) |
+| Reporting | Build and solve time separately; plan, cost, status, gap, size | SAA's build cost grows with K and must be visible | Total time only |
+
+### Validation
+
+`test_saa_milp_matches_counting_on_simulator_labels`: on 40 winter days with
+one load draw and eps = 0.05 (at most 2 failure days), all 96 plans are
+simulated with PyPSA and the cheapest plan with at most 2 failures is found by
+counting; the MILP must return the same cost, and its plan must have at most 2
+simulator failures. It passes, which checks the formulation, the big-M values
+and the failure definition against the simulator.
+
+### First scaling probe (17 Oct)
+
+Random days and load draws, eps = 0.05, 600 s limit, 9 threads
+(`data/case_b/probe/saa_scaling.py`):
+
+| K | Variables | Constraints | Build | Solve | Result |
+|---|---|---|---|---|---|
+| 10 | 6,978 | 10,574 | 0.2 s | 0.8 s | optimal, cost 110 (floor(0.5) = 0 failures allowed: scenario-robust) |
+| 20 | 13,948 | 21,144 | 0.6 s | 6.0 s | optimal, cost 80 (the reference optimum) |
+| 50 | 34,858 | 52,854 | 1.3 s | 42.8 s | optimal, cost 110 (this sample's cost-80 plan failed on more than 2 days) |
+| 100 | 69,708 | 105,704 | 2.6 s | 281 s | optimal, cost 80 (the reference optimum) |
+| 200 | 139,408 | 211,404 | 4.9 s | 600 s (limit) | incumbent cost 262, gap 86% |
+
+Size grows linearly with K; solve time roughly 6-7x per doubling, and at
+K = 200 the solver cannot find a reasonable plan within 10 minutes.
+
+### Caveats and open decisions
+
+- **Plain SAA only.** Stronger SAA formulations (tighter big-M, valid
+  inequalities and coefficient strengthening for chance-constrained MILPs,
+  scenario decomposition) would push the limit further. Reviewers will ask
+  whether the comparison holds against them (tpm_for_sp's H4); at least one
+  strengthened variant should be tested or the limitation stated.
+- **Budget.** The campaign must give SAA and the TPM MILP the same time limit,
+  threads and hardware (proposed: 1 h, 9 threads) and report what each returns
+  within it, including incumbents and gaps when the limit is hit.
+- **K grid and trials.** Proposed K in {10, 20, 50, 100, 200, 500, 1000}, 30
+  trials each, drawn from a Case B training pool (the same days the TPM fits
+  use, independent load draws from the reference).
+- **Single process per solve.** One Gurobi solve per process within the
+  10-core limit; trials in parallel only as cores allow.
 
 ## Decision log
 
 | Decision | Choice | Why | Alternatives considered |
 |---|---|---|---|
-| Tools | PyPSA for network and dispatch, `sp-tpm` for TPM and MILP, SAA in Pyomo; code in `case_b/` | OEL's planning package has no networks; PyPSA is a standard, credible library; SAA next to the TPM MILP shares solver and hardware | OEL only; own power-flow code only |
+| Tools | PyPSA for network and dispatch, `sp-tpm` for TPM and MILP, SAA in gurobipy; code in `case_b/` | OEL's planning package has no networks; PyPSA is a standard, credible library; SAA in the same layer and solver as the TPM MILP (17 Oct) | OEL only; own power-flow code only; SAA in Pyomo (slow builds at large K) |
 | Physics | DC power flow first; AC decided after stage 1 | DC is fast and checkable against Romero; the TPM only needs labels, so AC can be swapped in later without changing the MILP | AC from the start (nonconvex, slow, noisier labels) |
 | Network data | Romero 2002 tables | The standard source; published variants disagree | Marecek's modified Garver (kept only as a small fixture) |
 | Candidate set | 8 circuits on 5 corridors, 96 configurations | Small enough for exact truth, large enough that the model must generalise | Inheriting 45 candidates from another study; 3 candidates (trivial) |
@@ -222,14 +388,17 @@ tau = 0.2-0.3% with eps 0.004 (near-ties at the smallest eps); keeping tau =
 | Demand | Load model fitted on real TSO-zone load (OPSD/ENTSO-E 2015-2020), real residual days drawn jointly across zones, plus a future-heating term; one zone per bus, scaled at the 99th percentile | Real level, shape, variability and spatial correlation, while keeping all 6,938 weather days; heating term keeps the electrified-future stress | Stylised building + industry shapes (replaced 16 Oct: too smooth to defend); national curve for every bus (perfectly correlated); real load only for its 2,081 days (too few to resolve small eps); the same model inside OEL (possible later) |
 | Event | Shed energy ratio > 1%, eps 0.10 / 0.05 / 0.01 | Same event and eps grid as Case A; every reference optimum conclusive; topology decides at eps = 0.05 (17 Oct) | tau = 0.1% (cost-80 plan at 0.053, so eps 0.05 and 0.01 coincide); tau = 0.15% (statistical tie at 0.05); tau = 0 |
 | Training design | All 96 configurations per sampled day; fitted denominator | Same as Case A | Known denominator (kept as a possible ablation) |
-| Reference | Adaptive Monte Carlo, frozen before fits | Resolves plans near eps | Fixed 2,000 or 10,000 days |
+| Reference | All 6,938 weather days x 3 load draws per plan, frozen before fits | Resolves every optimum conclusively at eps 0.10 / 0.05 / 0.01 | Adaptive Monte Carlo; fixed 2,000 days (500-day probes misjudged the cost-80 plan) |
 
 ## Open items and next steps
 
-1. Probe step 4: rough TPM fit on sampled days; does it recover
-   P(failure day | n) across the 96 configurations? (main Case B risk)
-2. Reference campaign for G1, then training and SAA pools.
-3. SAA-CC formulation in Pyomo.
+1. TPM for Case B: categorical mixture over the 5 corridor counts plus the
+   failure event, attached with sp-tpm as in Case A; does it recover
+   P(failure day | n) across the 96 plans? (main Case B risk)
+2. Case B training pool (independent load draws), then the TPM vs SAA campaign
+   over K with equal budgets.
+3. SAA: decide the budget, the K grid, and a strengthened variant (see the SAA
+   section).
 4. Wind: the generic curve gives a capacity factor of 0.17 (real onshore
    turbines there: about 0.25-0.30); acceptable because the wind capacity was
    calibrated with it, but to be stated in the paper.
