@@ -82,7 +82,6 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `tpm_for_investment_planning` | `main` (or a short-lived branch) | main checkout; Case A runs launch from here | never |
 | `tpm_for_investment_planning-ablation` | `study/case-a-uncertainty-ablation` | `--uncertainty daily|hourly` option and the tempered likelihood (unpushed); the hourly screen runs from here | after its PR merges, not while the screen runs |
 | `tpm_for_investment_planning-caseb-tpm` | `study/case-b-tpm` (pushed, no PR yet) | Case B TPM `case_b/model.py`; next: MILP attachment and the TPM vs SAA campaign | after its PR merges |
-| `.claude/worktrees/case-b-plan`, `case-b-probe` | merged #11, #14 | another session's | when that session is done |
 
 Remove with `git worktree remove <folder>` and delete merged local branches
 with `git branch -d`.
