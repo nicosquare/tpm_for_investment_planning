@@ -50,22 +50,48 @@ def option_index(option_ids) -> dict[str, int]:
     return {o: i for i, o in enumerate(sorted(set(option_ids), key=lambda o: int(o.split("-")[1])))}
 
 
-# Uncertainty columns after [battery, solar, y]: daily totals (GHI kWh/m2, load kWh) or the hourly series
-# (GHI kWh/m2 and load kW per hour). sp-tpm's mixture needs at least one continuous column.
-UNCERTAINTY = ("daily", "hourly")
+# Uncertainty columns after [battery, solar, y]: GHI (kWh/m2) and load (kWh) summed over blocks of hours, from
+# one daily block ("daily") to 24 hourly ones ("hourly"). "+month" adds the day's month as a categorical column
+# (column 3, marginalized in the risk and the MILP). sp-tpm's mixture needs at least one continuous column.
+BLOCK_HOURS = {"daily": 24, "6h": 6, "4h": 4, "2h": 2, "hourly": 1}
+UNCERTAINTY = tuple(b + m for b in BLOCK_HOURS for m in ("", "+month"))
+
+
+def _parse(uncertainty: str) -> tuple[int, bool]:
+    assert uncertainty in UNCERTAINTY, uncertainty
+    base, _, month = uncertainty.partition("+")
+    return BLOCK_HOURS[base], month == "month"
 
 
 def _floors(uncertainty: str) -> tuple[float, ...]:
     # About 1% of each column's range: daily GHI ~0-9 kWh/m2, load ~30-130 kWh; hourly GHI ~0-1, load ~0-25 kW.
-    return (0.09, 1.0) if uncertainty == "daily" else (0.01,) * HORIZON_STEPS + (0.1,) * HORIZON_STEPS
+    hours, _ = _parse(uncertainty)
+    blocks = HORIZON_STEPS // hours
+    return (max(0.01, 0.00375 * hours),) * blocks + (max(0.1, hours / 24),) * blocks
+
+
+def sample_months(study_dir, scenario_index) -> np.ndarray:
+    """Month (0-11) OEL drew for each scenario: one seasonal weather component per scenario, hashed from the
+    study seed and scenario index (open_energy_lab.weather.sampling._sample_trace)."""
+    from open_energy_lab.weather.sampling import _seeded_random
+
+    from . import DATA_DIR
+
+    seed = json.loads((Path(study_dir) / "manifest.json").read_text())["metadata"]["study_request"]["random_seed"]
+    components = json.loads((DATA_DIR / "weather/abu_dhabi_weather_artifact.json").read_text())[
+        "base_model_parameters"]["monthly_components"]
+    months, weights = [c["month"] - 1 for c in components], [float(c["training_day_count"]) for c in components]
+    draw = {i: _seeded_random("weather-family", family_seed=seed, scenario_index=int(i)).choices(months, weights=weights)[0]
+            for i in np.unique(scenario_index)}
+    return np.array([draw[int(i)] for i in scenario_index])
 
 
 def load_rows(study_dir: str | Path, sample_ids=None, uncertainty: str = "daily"):
     """Rows [battery, solar, y, uncertainty columns...] and the option indices."""
-    assert uncertainty in UNCERTAINTY, uncertainty
+    hours, with_month = _parse(uncertainty)
     study_dir = Path(study_dir)
     event = json.loads((study_dir / "manifest.json").read_text())["metadata"]["active_event_target"]
-    columns = ["sample_id", "battery_option_id", "solar_option_id", event]
+    columns = ["sample_id", "scenario_index", "battery_option_id", "solar_option_id", event]
     columns += [f"ghi_{t}" for t in range(HORIZON_STEPS)] + [f"load_{t}" for t in range(HORIZON_STEPS)]
     table = ds.dataset(study_dir / "shards", format="parquet").to_table(columns=columns).to_pandas()
     if sample_ids is not None:
@@ -73,9 +99,11 @@ def load_rows(study_dir: str | Path, sample_ids=None, uncertainty: str = "daily"
     batteries, solars = option_index(table.battery_option_id), option_index(table.solar_option_id)
     ghi = table[[f"ghi_{t}" for t in range(HORIZON_STEPS)]].to_numpy() / 1000.0
     load = table[[f"load_{t}" for t in range(HORIZON_STEPS)]].to_numpy()
-    uncertain = [ghi.sum(axis=1), load.sum(axis=1)] if uncertainty == "daily" else [*ghi.T, *load.T]
+    blocks = lambda x: x.reshape(len(x), -1, hours).sum(axis=2).T
+    month = [sample_months(study_dir, table.scenario_index.to_numpy())] if with_month else []
     rows = np.column_stack(
-        [table.battery_option_id.map(batteries), table.solar_option_id.map(solars), table[event], *uncertain]
+        [table.battery_option_id.map(batteries), table.solar_option_id.map(solars), table[event], *month,
+         *blocks(ghi), *blocks(load)]
     ).astype(np.float64)
     return torch.from_numpy(rows), batteries, solars
 
@@ -101,9 +129,11 @@ def empirical_risk(rows: torch.Tensor, shape: tuple[int, int]) -> np.ndarray:
 
 
 def model_config(components: int, shape: tuple[int, int], uncertainty: str = "daily") -> CategoricalMixtureConfig:
-    floors = _floors(uncertainty)
+    floors, (_, with_month) = _floors(uncertainty), _parse(uncertainty)
+    categorical = (*shape, 2, 12) if with_month else (*shape, 2)
+    first = len(categorical)
     return CategoricalMixtureConfig(
-        components, (BATTERY, SOLAR, EVENT), (*shape, 2), tuple(range(3, 3 + len(floors))), floors
+        components, tuple(range(first)), categorical, tuple(range(first, first + len(floors))), floors
     )
 
 
