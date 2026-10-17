@@ -1,0 +1,131 @@
+"""SAA chance-constrained TNEP on Garver G1: K sampled days embedded in one Gurobi MILP.
+
+    min  sum_c cost_c sum_j x_cj
+    s.t. x_cj binary, x_c1 >= x_c2 >= ...          (identical parallel circuits: symmetry breaking)
+         z_k binary, sum_k z_k <= floor(eps K)      (at most eps K failure days)
+         per day k and hour t: DC power flow with load shedding
+           existing corridor:  f = (th_i - th_j) BASE / x * e,  |f| <= e F      (e existing circuits)
+           candidate circuit:  |f_cj - (th_i - th_j) BASE / x_c| <= M_c (1 - x_cj),  |f_cj| <= F_c x_cj
+           bus balance: generation - shed... = load;  bus 6: firm + wind cf_kt
+         per day: sum_{t,b} shed_kbt <= tau D_k + D_k z_k
+
+This is the simulator's question: a day is a failure iff its minimum shed exceeds tau D_k, and the
+MILP picks each day's dispatch freely, so it reaches that minimum. Big-M per candidate is the
+largest angle difference its ends can have without it (Binato et al. 2001: shortest paths over the
+existing network with lengths F x / BASE; bus 6 has no existing lines, so its paths run through
+any candidate corridor to bus 6, each capping its own angle difference at F x / BASE).
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+import networkx as nx
+import numpy as np
+
+from . import garver
+
+REFERENCE_BUS = 1
+
+
+def _angle_bounds(candidates) -> dict[str, float]:
+    """Largest |theta_i - theta_j| (rad) for each candidate corridor when that corridor is not built."""
+    existing = nx.Graph()
+    for corridor, (count, x, rating, _) in garver.CORRIDORS.items():
+        if count:
+            i, j = map(int, corridor.split("-"))
+            existing.add_edge(i, j, length=rating * x / garver.BASE_MVA)
+    distance = dict(nx.all_pairs_dijkstra_path_length(existing, weight="length"))
+    to_six = [(int(c.split("-")[0]), garver.CORRIDORS[c][2] * garver.CORRIDORS[c][1] / garver.BASE_MVA)
+              for c in candidates if c.endswith("-6")]
+    bounds = {}
+    for corridor in candidates:
+        i, j = map(int, corridor.split("-"))
+        if j == 6:  # through whichever corridor connects bus 6: the largest such path is always valid
+            bounds[corridor] = max(cap + distance[k][i] for k, cap in to_six)
+        else:
+            bounds[corridor] = distance[i][j]
+    return bounds
+
+
+def build(loads: dict[int, np.ndarray], wind_cf: np.ndarray, eps: float, *, tau: float = garver.TAU,
+          firm_mw6: float = garver.FIRM_MW6, wind_mw6: float = garver.WIND_MW6, candidates=garver.CANDIDATES):
+    """Gurobi model for K days: loads bus -> (K x 24) MW, wind_cf (K x 24). Returns (model, x, z)."""
+    import gurobipy as gp
+
+    K, T = wind_cf.shape
+    model = gp.Model("case-b-saa")
+    x = {(c, j): model.addVar(vtype=gp.GRB.BINARY, name=f"x[{c},{j}]") for c, m in candidates.items() for j in range(m)}
+    for c, m in candidates.items():
+        for j in range(m - 1):
+            model.addConstr(x[c, j] >= x[c, j + 1])
+    z = model.addVars(K, vtype=gp.GRB.BINARY, name="z")
+    model.addConstr(z.sum() <= math.floor(eps * K + 1e-9), name="failures")
+    bound = _angle_bounds(candidates)
+
+    buses = list(garver.LOAD_MW)
+    S = range(K * T)
+    theta = model.addVars(buses, S, lb=-gp.GRB.INFINITY, name="theta")
+    for s in S:
+        theta[REFERENCE_BUS, s].lb = theta[REFERENCE_BUS, s].ub = 0.0
+    gen_max = {b: (firm_mw6 if b == 6 else mw) for b, mw in garver.GEN_MAX_MW.items()}
+    gen = model.addVars(list(gen_max), S, lb=0.0, ub=[gen_max[b] for b in gen_max for _ in S], name="g")
+    wind = model.addVars(S, lb=0.0, ub=list(wind_mw6 * wind_cf.ravel()), name="w")
+    load = {b: np.asarray(loads[b], float).ravel() for b in loads}
+    shed = model.addVars(list(load), S, lb=0.0, ub=[load[b][s] for b in load for s in S], name="shed")
+
+    net = {(b, s): gp.LinExpr() for b in buses for s in S}  # injections into bus b
+    for corridor, (count, x_pu, rating, _) in garver.CORRIDORS.items():
+        i, j = map(int, corridor.split("-"))
+        if count:  # existing circuits of the corridor act as one line
+            f = model.addVars(S, lb=-count * rating, ub=count * rating, name=f"f[{corridor}]")
+            model.addConstrs((f[s] == count * garver.BASE_MVA / x_pu * (theta[i, s] - theta[j, s]) for s in S))
+            for s in S:
+                net[i, s] -= f[s]
+                net[j, s] += f[s]
+        for k in range(candidates.get(corridor, 0)):
+            f = model.addVars(S, lb=-rating, ub=rating, name=f"f[{corridor},{k}]")
+            big_m = garver.BASE_MVA / x_pu * bound[corridor]
+            for s in S:
+                flow = garver.BASE_MVA / x_pu * (theta[i, s] - theta[j, s])
+                model.addConstr(f[s] - flow <= big_m * (1 - x[corridor, k]))
+                model.addConstr(flow - f[s] <= big_m * (1 - x[corridor, k]))
+                model.addConstr(f[s] <= rating * x[corridor, k])
+                model.addConstr(-f[s] <= rating * x[corridor, k])
+                net[i, s] -= f[s]
+                net[j, s] += f[s]
+    for s in S:
+        for b in buses:
+            supply = (gen[b, s] if b in gen_max else 0) + (wind[s] if b == 6 else 0) + (shed[b, s] if b in load else 0)
+            model.addConstr(supply + net[b, s] == (load[b][s] if b in load else 0.0))
+    for k in range(K):
+        hours = range(k * T, (k + 1) * T)
+        demand = sum(load[b][s] for b in load for s in hours)
+        model.addConstr(gp.quicksum(shed[b, s] for b in load for s in hours) <= tau * demand + demand * z[k])
+
+    model.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * v for (c, _), v in x.items()), gp.GRB.MINIMIZE)
+    return model, x, z
+
+
+def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, **kwargs) -> dict:
+    """Build and solve; report the plan, cost, status, gap, times and model size."""
+    import gurobipy as gp
+
+    started = time.perf_counter()
+    model, x, z = build(loads, wind_cf, eps, **kwargs)
+    model.update()
+    build_seconds = time.perf_counter() - started
+    model.Params.OutputFlag = 0
+    model.Params.TimeLimit = time_limit
+    model.Params.Threads = threads
+    model.optimize()
+    result = dict(eps=eps, days=wind_cf.shape[0], status=model.Status, build_seconds=build_seconds,
+                  solve_seconds=model.Runtime, size=dict(variables=model.NumVars, binaries=model.NumBinVars,
+                                                         constraints=model.NumConstrs))
+    if model.SolCount:
+        plan = {c: 0 for c in garver.CANDIDATES}
+        for (c, _), v in x.items():
+            plan[c] += int(round(v.X))
+        result.update(plan=plan, cost=model.ObjVal, gap=model.MIPGap, failures=int(round(sum(v.X for v in z.values()))))
+    return result
