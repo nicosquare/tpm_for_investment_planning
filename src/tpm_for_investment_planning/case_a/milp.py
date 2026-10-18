@@ -104,7 +104,8 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
         gap=milp.MIPGap if milp.SolCount else None,
         size=dict(variables=milp.NumVars, binaries=milp.NumBinVars, constraints=milp.NumConstrs, sos=milp.NumSOS),
         enumerated=dict(battery_option_id=batteries[enumerated[0]], solar_option_id=solars[enumerated[1]],
-                        cost=float(cost[enumerated]), exact_p=float(exact[enumerated])),
+                        cost=float(cost[enumerated]), exact_p=float(exact[enumerated]))
+        if exact[enumerated] <= eps else None,  # None: no design meets eps under the model
         pwl_error=dict(mean=float(np.abs(pwl - exact).mean()), max=float(np.abs(pwl - exact).max())),
     )
     if milp.SolCount:
