@@ -166,3 +166,47 @@ eps = 0.05), at a higher cost when feasible; both converge from about 1,000
 days. At eps = 0.01 the TPM is conservative (often no feasible design at 50
 days) and SAA's large-N failures are near-ties. Intervals overlap at 30 trials;
 a paired comparison (same days per trial) is the next statistical step.
+
+## Uncertainty representation: 6-hour blocks (17-18 Oct 2026)
+
+The campaigns above model each day's uncertainty by two daily totals (GHI, load), which makes the TPM close to a
+classifier of the design. The TPM now models the day jointly at **6-hour blocks** (4 GHI + 4 load values), K = 128.
+Code: `--uncertainty daily|6h|4h|2h|hourly[+month]` (branch `study/case-a-uncertainty-ablation` until its PR merges).
+
+**Why 6 h, not hourly.** Screens on 500-10,000 days (`notes/runs.md` lists them):
+- risk error rises smoothly with values per day: 0.006 / 0.011 / 0.017 / 0.047 / 0.096 for daily / 6 h / 4 h / 2 h /
+  hourly at 2,000 days;
+- no fix within joint MLE closes the gap:
+  - learning rate, K and the variance floor change it by at most 0.002;
+  - a month column adds nothing;
+  - two- and three-level mixtures and size-matched LearnSPN do not beat the flat mixture;
+- hourly error keeps falling with data, but only as about days^-0.2 (0.124 at 500 days, 0.071 at 10,000), and at 48
+  values per day training never beats the initialization.
+
+For the paper:
+- the resolution a TPM can resolve grows with the number of independent scenarios, but slowly;
+- the event is a small share of the joint likelihood;
+- the uncertainty representation is therefore a modelling choice matched to the data, like temporal aggregation in
+  planning models, selected on validation data;
+- the 225 designs share the same days, so they add no scenario information.
+
+**Campaign** `data/fits/sweep-6h-k128-pool10k` (10,000-day pool, 30 trials x 50-2,000 days, 540 MILPs, median
+solve 48 s, 286 binaries; driver `data/fits/campaign-6h.sh`). K = 256 was slightly more accurate, but its MILP had
+542 binaries and a median solve of 269 s, so it was stopped (`sweep-6h-k256-pool10k`, fits only). Share of trials whose
+decision is truly safe:
+
+| eps | days | SAA | TPM daily | TPM 6 h | TPM 6 h cost gap | paired: only TPM / only SAA safe |
+|---|---|---|---|---|---|---|
+| 0.10 | 50 / 2,000 | 30% / 70% | 27% / 47% | 50% / 53% | +1.4% / -0.5% | 14 / 16 |
+| 0.05 | 50 / 2,000 | 37% / 63% | 43% / 63% | 73% / 70% | +8.2% / -0.3% | 48 / 3 |
+| 0.01 | 50 / 2,000 | 13% / 33% | 20% / 37% | 0% / 77% | - / +23% | 52 / 0 |
+
+**Open item: conservatism at eps = 0.01.** The TPM decides only when the model has a design with risk <= 1%, which
+happens in 0-17% of trials up to 200 days and 80% at 2,000 days. When it decides, the design is always truly safe but
+costs 25-35% more than the optimum. The cause is the model, not the MILP encoding: the MILP matches enumeration on
+the same model in all trials but one. The model overestimates small risks: for designs with true risk <= 2% its
+estimate is about 3.3x too high at 50 days and 1.9x at 2,000 days, against 0.9-1.8x for the daily model. A
+component shares one failure rate across several designs, which pulls small risks up.
+
+Untested idea: select the checkpoint by log-scale risk error (Case B's `selection="log"`) instead of MAE, which is
+dominated by high-risk designs. Until then, report the conservatism as it is: never unsafe, shrinking with data.
