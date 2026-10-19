@@ -1,9 +1,11 @@
-"""Case B TPM: a categorical/Gaussian mixture over (circuit counts, failure day, daily wind, daily demand).
+"""Case B TPM: a categorical/Gaussian mixture over (circuit counts, failure day, the day's wind and demand).
 
 Same recipe as Case A (tpm_for_sp's fixed shallow mixture, joint MLE, checkpoint with the
 lowest validation risk error); the loop is Case B's own (training loops stay project-side).
 Rows: one per (pool day, plan) from `case-b study` job files. The two daily summaries are
-recomputed exactly from the weather and the job's load draw (seed * 10,000 + chunk).
+recomputed exactly from the weather and the job's load draw (seed * 10,000 + chunk), at a block resolution:
+"daily" (daily mean wind CF, daily system demand), "6h" (4 blocks of each) or "6h-bus" (4 wind blocks and 4 demand
+blocks per load bus). Case A settled on 6-hour blocks (notes/case_a_instance.md).
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ from . import demand, garver, inputs, wind
 CORRIDORS = tuple(garver.CANDIDATES)  # decision columns 0..4: circuits added per corridor
 FAILURE = len(CORRIDORS)  # column 5
 CARDINALITIES = tuple(m + 1 for m in garver.CANDIDATES.values()) + (2,)
-FLOORS = (0.01, 100.0)  # about 1% of the daily mean wind CF (0-1) and daily system demand (MWh) ranges
+UNCERTAINTY = ("daily", "6h", "6h-bus")
+LOAD_BUSES = 5
 # Optional derived decision column: circuits out of bus 6 (n_46 + n_26 + n_56), the main physical driver.
 BUS6 = tuple(c for c in CORRIDORS if c.endswith("-6"))
 BUS6_LEVELS = sum(garver.CANDIDATES[c] for c in BUS6) + 1
@@ -38,29 +41,42 @@ def _weather():
     return inputs.weather_days()
 
 
+def _hours(uncertainty: str) -> int:
+    assert uncertainty in UNCERTAINTY, uncertainty
+    return 24 if uncertainty == "daily" else 6
+
+
+def floors(uncertainty: str) -> tuple[float, ...]:
+    """About 1% of each column's range: wind CF (0-1) per block, demand MWh per block (system ~100 MWh a day)."""
+    blocks, buses = 24 // _hours(uncertainty), LOAD_BUSES if uncertainty == "6h-bus" else 1
+    return (0.01,) * blocks + (100.0 / blocks / buses,) * (blocks * buses)
+
+
 @lru_cache(maxsize=None)
-def _day_summaries(seed: int, chunk: int, chunk_days: int) -> pd.DataFrame:
-    """Daily mean wind CF and daily system demand (MWh) for one (load seed, chunk), as the study drew them."""
-    weather = _weather()
+def _day_summaries(seed: int, chunk: int, chunk_days: int, uncertainty: str = "daily") -> pd.DataFrame:
+    """Columns u0, u1, ...: mean wind CF per block, then demand MWh per block (system, or per load bus), for one
+    (load seed, chunk) as the study drew them."""
+    weather, hours = _weather(), _hours(uncertainty)
     days = slice(chunk * chunk_days, (chunk + 1) * chunk_days)
     temperature = weather["temperature"].iloc[days]
     loads = demand.bus_loads(temperature, seed=seed * 10_000 + chunk)
-    return pd.DataFrame({
-        "wind_cf": wind.capacity_factor(weather["wind"].iloc[days].to_numpy()).mean(axis=1),
-        "demand_mwh": sum(frame.to_numpy() for frame in loads.values()).sum(axis=1),
-    }, index=temperature.index)
+    assert len(loads) == LOAD_BUSES
+    blocks = lambda x: x.reshape(len(x), -1, hours)
+    cf = blocks(wind.capacity_factor(weather["wind"].iloc[days].to_numpy())).mean(axis=2)
+    series = [frame.to_numpy() for frame in loads.values()] if uncertainty == "6h-bus" else [sum(f.to_numpy() for f in loads.values())]
+    values = np.column_stack([cf, *(blocks(x).sum(axis=2) for x in series)])
+    return pd.DataFrame(values, index=temperature.index, columns=[f"u{i}" for i in range(values.shape[1])])
 
 
-def load_pool(study_dir, chunk_days: int = 500) -> pd.DataFrame:
-    """All (day, plan) rows of a pool with failure label and the day's summaries."""
+def load_pool(study_dir, chunk_days: int = 500, uncertainty: str = "daily") -> pd.DataFrame:
+    """All (day, plan) rows of a pool with failure label and the day's uncertainty columns u0, u1, ..."""
     frames = []
     for path in sorted(Path(study_dir).glob("seed-*/chunk-*/config-*.parquet")):
         seed, chunk = int(path.parent.parent.name[5:]), int(path.parent.name[6:])
         frame = pd.read_parquet(path)
-        summaries = _day_summaries(seed, chunk, chunk_days)
+        summaries = _day_summaries(seed, chunk, chunk_days, uncertainty).loc[frame.date]
         frames.append(frame.assign(day=list(zip([seed] * len(frame), frame.date)),
-                                   wind_cf=summaries.wind_cf.loc[frame.date].to_numpy(),
-                                   demand_mwh=summaries.demand_mwh.loc[frame.date].to_numpy()))
+                                   **{c: summaries[c].to_numpy() for c in summaries.columns}))
     pool = pd.concat(frames, ignore_index=True)
     pool["failure"] = (pool.shed_ratio > garver.TAU).astype(float)
     return pool
@@ -77,11 +93,12 @@ def training_days(pool: pd.DataFrame, days: int, trial: int) -> list:
 
 
 def rows_tensor(pool: pd.DataFrame, days=None, features: str = "base") -> torch.Tensor:
-    """[corridor counts, failure, (circuits out of bus 6,) wind CF, demand]."""
+    """[corridor counts, failure, (circuits out of bus 6,) uncertainty columns u0, u1, ...]."""
     if days is not None:
         pool = pool[pool.day.isin(set(days))]
     derived = [pool[list(BUS6)].sum(axis=1).rename("bus6")] if features == "bus6" else []
-    frame = pd.concat([pool[[*CORRIDORS, "failure"]], *derived, pool[["wind_cf", "demand_mwh"]]], axis=1)
+    uncertain = pool.filter(regex=r"^u\d+$")
+    frame = pd.concat([pool[[*CORRIDORS, "failure"]], *derived, uncertain], axis=1)
     return torch.tensor(frame.to_numpy(dtype=np.float64))
 
 
@@ -91,11 +108,11 @@ def empirical_risk(pool: pd.DataFrame) -> np.ndarray:
     return by_plan.reindex(range(len(garver.configurations()))).to_numpy()
 
 
-def model_config(components: int, features: str = "base") -> CategoricalMixtureConfig:
+def model_config(components: int, features: str = "base", uncertainty: str = "daily") -> CategoricalMixtureConfig:
     categorical = CARDINALITIES + ((BUS6_LEVELS,) if features == "bus6" else ())
-    first_gaussian = len(categorical)
-    return CategoricalMixtureConfig(components, tuple(range(first_gaussian)), categorical,
-                                    (first_gaussian, first_gaussian + 1), FLOORS)
+    first, widths = len(categorical), floors(uncertainty)
+    return CategoricalMixtureConfig(components, tuple(range(first)), categorical,
+                                    tuple(range(first, first + len(widths))), widths)
 
 
 def conditional_risk(model) -> np.ndarray:
@@ -124,10 +141,10 @@ def selection_error(risk: np.ndarray, validation_risk: np.ndarray, metric: str) 
 
 
 def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, policy=TRAINING,
-        features: str = "base", selection: str = "mae"):
+        features: str = "base", selection: str = "mae", uncertainty: str = "daily"):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation selection error (earliest on ties)."""
     torch.manual_seed(policy["seed"])
-    model = build_categorical_mixture(model_config(components, features), device=rows.device)
+    model = build_categorical_mixture(model_config(components, features, uncertainty), device=rows.device)
     initialize_categorical_mixture(model, rows, seed=policy["seed"], iterations=policy["lloyd_iterations"],
                                    pseudocount=policy["pseudocount"])
     optimizer = torch.optim.Adam(model.parameters(), lr=policy["learning_rate"], betas=policy["betas"],
@@ -162,15 +179,15 @@ def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, pol
 
 
 def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128,
-            features: str = "base", selection: str = "mae") -> dict:
+            features: str = "base", selection: str = "mae", uncertainty: str = "daily") -> dict:
     """Fit on DAYS days of a training pool; writes risk.csv, fit.json and model.pt into OUT."""
     out = Path(out)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    train = load_pool(train_dir)
+    train = load_pool(train_dir, uncertainty=uncertainty)
     rows = rows_tensor(train, training_days(train, days, trial), features).to(device)
     started = time.perf_counter()
-    model, best, history = fit(rows, empirical_risk(load_pool(val_dir)), components=components,
-                               features=features, selection=selection)
+    model, best, history = fit(rows, empirical_risk(load_pool(val_dir, uncertainty=uncertainty)), components=components,
+                               features=features, selection=selection, uncertainty=uncertainty)
     seconds = time.perf_counter() - started
     out.mkdir(parents=True, exist_ok=True)
     configs = garver.configurations()
@@ -178,7 +195,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
                  ).to_csv(out / "risk.csv", index=False)
     torch.save(model.state_dict(), out / "model.pt")
     meta = dict(train_dir=str(train_dir), val_dir=str(val_dir), days=days, rows=len(rows), trial=trial,
-                components=components, features=features, selection=selection, device=device,
+                components=components, features=features, selection=selection, uncertainty=uncertainty, device=device,
                 fit_seconds=seconds, selected=best, history=history)
     (out / "fit.json").write_text(json.dumps(meta, indent=1))
     return meta
