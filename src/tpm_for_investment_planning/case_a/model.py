@@ -26,7 +26,7 @@ from tpm import (
 )
 
 HORIZON_STEPS = 24
-BATTERY, SOLAR, EVENT, GHI, LOAD = range(5)
+BATTERY, SOLAR, EVENT = range(3)
 
 TRAINING = dict(
     updates=1000,
@@ -49,24 +49,60 @@ def option_index(option_ids) -> dict[str, int]:
     return {o: i for i, o in enumerate(sorted(set(option_ids), key=lambda o: int(o.split("-")[1])))}
 
 
-def load_rows(study_dir: str | Path, sample_ids=None):
-    """Rows [battery, solar, y, daily GHI kWh/m2, daily load kWh] and the option indices."""
+# Uncertainty columns after [battery, solar, y]: GHI (kWh/m2) and load (kWh) summed over blocks of hours, from
+# one daily block ("daily") to 24 hourly ones ("hourly"). "+month" adds the day's month as a categorical column
+# (column 3, marginalized in the risk and the MILP). sp-tpm's mixture needs at least one continuous column.
+BLOCK_HOURS = {"daily": 24, "6h": 6, "4h": 4, "2h": 2, "hourly": 1}
+UNCERTAINTY = tuple(b + m for b in BLOCK_HOURS for m in ("", "+month"))
+
+
+def _parse(uncertainty: str) -> tuple[int, bool]:
+    assert uncertainty in UNCERTAINTY, uncertainty
+    base, _, month = uncertainty.partition("+")
+    return BLOCK_HOURS[base], month == "month"
+
+
+def _floors(uncertainty: str) -> tuple[float, ...]:
+    # About 1% of each column's range: daily GHI ~0-9 kWh/m2, load ~30-130 kWh; hourly GHI ~0-1, load ~0-25 kW.
+    hours, _ = _parse(uncertainty)
+    blocks = HORIZON_STEPS // hours
+    return (max(0.01, 0.00375 * hours),) * blocks + (max(0.1, hours / 24),) * blocks
+
+
+def sample_months(study_dir, scenario_index) -> np.ndarray:
+    """Month (0-11) OEL drew for each scenario: one seasonal weather component per scenario, hashed from the
+    study seed and scenario index (open_energy_lab.weather.sampling._sample_trace)."""
+    from open_energy_lab.weather.sampling import _seeded_random
+
+    from . import DATA_DIR
+
+    seed = json.loads((Path(study_dir) / "manifest.json").read_text())["metadata"]["study_request"]["random_seed"]
+    components = json.loads((DATA_DIR / "weather/abu_dhabi_weather_artifact.json").read_text())[
+        "base_model_parameters"]["monthly_components"]
+    months, weights = [c["month"] - 1 for c in components], [float(c["training_day_count"]) for c in components]
+    draw = {i: _seeded_random("weather-family", family_seed=seed, scenario_index=int(i)).choices(months, weights=weights)[0]
+            for i in np.unique(scenario_index)}
+    return np.array([draw[int(i)] for i in scenario_index])
+
+
+def load_rows(study_dir: str | Path, sample_ids=None, uncertainty: str = "daily"):
+    """Rows [battery, solar, y, uncertainty columns...] and the option indices."""
+    hours, with_month = _parse(uncertainty)
     study_dir = Path(study_dir)
     event = json.loads((study_dir / "manifest.json").read_text())["metadata"]["active_event_target"]
-    columns = ["sample_id", "battery_option_id", "solar_option_id", event]
+    columns = ["sample_id", "scenario_index", "battery_option_id", "solar_option_id", event]
     columns += [f"ghi_{t}" for t in range(HORIZON_STEPS)] + [f"load_{t}" for t in range(HORIZON_STEPS)]
     table = ds.dataset(study_dir / "shards", format="parquet").to_table(columns=columns).to_pandas()
     if sample_ids is not None:
         table = table[table.sample_id.isin(set(sample_ids))]
     batteries, solars = option_index(table.battery_option_id), option_index(table.solar_option_id)
+    ghi = table[[f"ghi_{t}" for t in range(HORIZON_STEPS)]].to_numpy() / 1000.0
+    load = table[[f"load_{t}" for t in range(HORIZON_STEPS)]].to_numpy()
+    blocks = lambda x: x.reshape(len(x), -1, hours).sum(axis=2).T
+    month = [sample_months(study_dir, table.scenario_index.to_numpy())] if with_month else []
     rows = np.column_stack(
-        [
-            table.battery_option_id.map(batteries),
-            table.solar_option_id.map(solars),
-            table[event],
-            table[[f"ghi_{t}" for t in range(HORIZON_STEPS)]].sum(axis=1) / 1000.0,
-            table[[f"load_{t}" for t in range(HORIZON_STEPS)]].sum(axis=1),
-        ]
+        [table.battery_option_id.map(batteries), table.solar_option_id.map(solars), table[event], *month,
+         *blocks(ghi), *blocks(load)]
     ).astype(np.float64)
     return torch.from_numpy(rows), batteries, solars
 
@@ -91,10 +127,13 @@ def empirical_risk(rows: torch.Tensor, shape: tuple[int, int]) -> np.ndarray:
     return k / n
 
 
-def model_config(components: int, shape: tuple[int, int]) -> CategoricalMixtureConfig:
-    # Gaussian floors at about 1% of each summary's range (GHI ~0-9 kWh/m2, load ~30-130 kWh).
+def model_config(components: int, shape: tuple[int, int], uncertainty: str = "daily",
+                 floor_scale: float = 1.0) -> CategoricalMixtureConfig:
+    floors, (_, with_month) = tuple(floor_scale * f for f in _floors(uncertainty)), _parse(uncertainty)
+    categorical = (*shape, 2, 12) if with_month else (*shape, 2)
+    first = len(categorical)
     return CategoricalMixtureConfig(
-        components, (BATTERY, SOLAR, EVENT), (*shape, 2), (GHI, LOAD), (0.09, 1.0)
+        components, tuple(range(first)), categorical, tuple(range(first, first + len(floors))), floors
     )
 
 
@@ -102,7 +141,7 @@ def conditional_risk(model, shape: tuple[int, int]) -> np.ndarray:
     """P(y = 1 | battery, solar) for every configuration, with the fitted denominator."""
     device = next(model.parameters()).device
     b, s = np.meshgrid(range(shape[0]), range(shape[1]), indexing="ij")
-    panel = torch.zeros((b.size, 5), dtype=torch.float64, device=device)
+    panel = torch.zeros((b.size, model.config.feature_count), dtype=torch.float64, device=device)
     panel[:, BATTERY] = torch.tensor(b.ravel(), dtype=torch.float64)
     panel[:, SOLAR] = torch.tensor(s.ravel(), dtype=torch.float64)
     with torch.no_grad():
@@ -119,10 +158,10 @@ def cosine_learning_rate(update: int, policy: dict) -> float:
     )
 
 
-def fit(rows, validation_risk, *, components, shape, policy=TRAINING):
+def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", floor_scale=1.0):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation risk MAE (earliest on ties)."""
     torch.manual_seed(policy["seed"])
-    model = build_categorical_mixture(model_config(components, shape), device=rows.device)
+    model = build_categorical_mixture(model_config(components, shape, uncertainty, floor_scale), device=rows.device)
     initialize_categorical_mixture(
         model, rows, seed=policy["seed"], iterations=policy["lloyd_iterations"], pseudocount=policy["pseudocount"]
     )
@@ -159,7 +198,8 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING):
     return model, best, history
 
 
-def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128) -> None:
+def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128, uncertainty: str = "daily",
+            policy=TRAINING, floor_scale: float = 1.0) -> None:
     """Fit on DAYS days of a training pool (trial 0: first days; t > 0: seeded draw), select on a validation pool.
 
     Writes risk.csv (per-configuration P(y=1 | x)), fit.json (selected checkpoint,
@@ -167,13 +207,14 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     """
     train_dir, val_dir, out = str(train_dir), str(val_dir), Path(out)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    rows, batteries, solars = load_rows(train_dir, training_days(train_dir, days, trial))
-    val_rows, val_batteries, val_solars = load_rows(val_dir)
+    rows, batteries, solars = load_rows(train_dir, training_days(train_dir, days, trial), uncertainty)
+    val_rows, val_batteries, val_solars = load_rows(val_dir, uncertainty=uncertainty)
     assert (batteries, solars) == (val_batteries, val_solars), "pools must share the design grid"
     shape = (len(batteries), len(solars))
     started = time.perf_counter()
     model, best, history = fit(
-        rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape
+        rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape, uncertainty=uncertainty,
+        policy=policy, floor_scale=floor_scale,
     )
     seconds = time.perf_counter() - started
 
@@ -187,7 +228,8 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     (out / "fit.json").write_text(
         json.dumps(
             dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
-                 components=components, device=device, fit_seconds=seconds, selected=best, history=history),
+                 components=components, uncertainty=uncertainty, floor_scale=floor_scale,
+                 learning_rate=policy["learning_rate"], device=device, fit_seconds=seconds, selected=best, history=history),
             indent=1,
         )
     )

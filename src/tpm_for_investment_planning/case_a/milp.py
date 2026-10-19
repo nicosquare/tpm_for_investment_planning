@@ -37,8 +37,9 @@ def load_fit(fit_dir):
     batteries = list(dict.fromkeys(risk.battery_option_id))
     solars = list(dict.fromkeys(risk.solar_option_id))
     shape = (len(batteries), len(solars))
-    components = json.loads((fit_dir / "fit.json").read_text())["components"]
-    model = build_categorical_mixture(model_config(components, shape), device="cpu")
+    meta = json.loads((fit_dir / "fit.json").read_text())
+    config = model_config(meta["components"], shape, meta.get("uncertainty", "daily"), meta.get("floor_scale", 1.0))
+    model = build_categorical_mixture(config, device="cpu")
     model.load_state_dict(torch.load(fit_dir / "model.pt", map_location="cpu"))
     model.eval()
     costs = (
@@ -103,7 +104,8 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
         gap=milp.MIPGap if milp.SolCount else None,
         size=dict(variables=milp.NumVars, binaries=milp.NumBinVars, constraints=milp.NumConstrs, sos=milp.NumSOS),
         enumerated=dict(battery_option_id=batteries[enumerated[0]], solar_option_id=solars[enumerated[1]],
-                        cost=float(cost[enumerated]), exact_p=float(exact[enumerated])),
+                        cost=float(cost[enumerated]), exact_p=float(exact[enumerated]))
+        if exact[enumerated] <= eps else None,  # None: no design meets eps under the model
         pwl_error=dict(mean=float(np.abs(pwl - exact).mean()), max=float(np.abs(pwl - exact).max())),
     )
     if milp.SolCount:
