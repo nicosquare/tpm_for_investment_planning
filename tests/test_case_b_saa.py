@@ -1,7 +1,9 @@
 """The SAA MILP returns the same cost as counting simulator labels on the same days."""
 
 import math
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 import numpy as np
 import pytest
@@ -23,20 +25,18 @@ def _winter_days():
     return loads, wind.capacity_factor(weather["wind"].iloc[pick].to_numpy())
 
 
-def _failures(config):
-    loads, cf = _winter_days()
-    return int((garver.simulate_days(config, loads, cf, garver.FIRM_MW6, garver.WIND_MW6) > garver.TAU).sum())
-
-
 def test_saa_milp_matches_counting_on_simulator_labels():
     configs = garver.configurations()
-    with ProcessPoolExecutor(8) as pool:
-        failures = np.array(list(pool.map(_failures, configs)))
+    loads, cf = _winter_days()
+    simulate = partial(garver.simulate_days, loads=loads, wind_cf=cf, firm_mw6=garver.FIRM_MW6, wind_mw=garver.WIND_MW6)
+    # spawn, not fork: forking after earlier tests started solver threads deadlocks the workers. Spawned workers
+    # cannot import this test module, so they get the library function.
+    with ProcessPoolExecutor(8, mp_context=multiprocessing.get_context("spawn")) as pool:
+        failures = np.array([int((shed > garver.TAU).sum()) for shed in pool.map(simulate, configs)])
     cost = np.array([garver.investment_cost(c) for c in configs])
     allowed = math.floor(EPS * DAYS + 1e-9)
     counting_cost = cost[failures <= allowed].min()
 
-    loads, cf = _winter_days()
     result = saa.solve({b: frame.to_numpy() for b, frame in loads.items()}, cf, EPS, threads=4)
 
     assert result["status"] == 2
