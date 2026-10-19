@@ -19,7 +19,18 @@ def main(argv=None) -> None:
     reference = stages.add_parser("reference", help="P(failure day) per configuration with Wilson intervals")
     reference.add_argument("study_dirs", nargs="+")
     reference.add_argument("--output", required=True)
+    batch = stages.add_parser("milp-batch", help="solve every pending (fit, eps) TPM MILP under a folder (Gurobi)")
+    batch.add_argument("sweep_dir")
+    batch.add_argument("--eps", type=lambda t: [float(v) for v in t.split(",")], default=[0.01, 0.05, 0.10])
+    batch.add_argument("--workers", type=int, default=3)
+    batch.add_argument("--threads", type=int, default=3)
     args = parser.parse_args(argv)
+
+    if args.stage == "milp-batch":
+        from ..case_a.milp import solve_pending
+        from .milp import solve
+
+        return solve_pending(args.sweep_dir, args.eps, workers=args.workers, threads=args.threads, solver=solve)
 
     from .study import run_study, summarize  # lazy: PyPSA and pandas imports are slow
 

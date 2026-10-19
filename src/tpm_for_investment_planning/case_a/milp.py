@@ -115,14 +115,15 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
     return result
 
 
-def _solve_and_save(fit_dir: str, eps: float, threads: int) -> str:
-    result = solve(fit_dir, eps, threads=threads)
+def _solve_and_save(fit_dir: str, eps: float, threads: int, solver=solve) -> str:
+    result = solver(fit_dir, eps, threads=threads)
     (Path(fit_dir) / f"milp-eps{eps:g}.json").write_text(json.dumps(result, indent=1))
     return f"{fit_dir} eps={eps:g} status={result['status']} {result['solve_seconds']:.0f}s"
 
 
-def solve_pending(sweep_dir, epsilons, *, workers: int = 3, threads: int = 3) -> None:
-    """Solve every (fit, eps) MILP of a sweep without a result yet, ``workers`` at a time."""
+def solve_pending(sweep_dir, epsilons, *, workers: int = 3, threads: int = 3, solver=solve) -> None:
+    """Solve every (fit, eps) MILP of a sweep without a result yet, ``workers`` at a time (``solver``: a module-level
+    solve(fit_dir, eps, threads=...) -> dict, e.g. Case B's)."""
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -134,6 +135,6 @@ def solve_pending(sweep_dir, epsilons, *, workers: int = 3, threads: int = 3) ->
     ]
     print(f"{len(tasks)} MILPs to solve", flush=True)
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-        for done in as_completed([pool.submit(_solve_and_save, f, e, threads) for f, e in tasks]):
+        for done in as_completed([pool.submit(_solve_and_save, f, e, threads, solver) for f, e in tasks]):
             print(done.result(), flush=True)
 
