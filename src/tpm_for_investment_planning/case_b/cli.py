@@ -1,4 +1,4 @@
-"""Case B stages: ``case-b {study,reference}``. Launch long runs from this command, within 10 cores."""
+"""Case B stages: ``case-b {study,reference,fit-batch,milp-batch,saa-batch,evaluate}``. Launch long runs from this command, within 10 cores."""
 
 import argparse
 
@@ -24,7 +24,32 @@ def main(argv=None) -> None:
     batch.add_argument("--eps", type=lambda t: [float(v) for v in t.split(",")], default=[0.01, 0.05, 0.10])
     batch.add_argument("--workers", type=int, default=3)
     batch.add_argument("--threads", type=int, default=3)
+    shard = lambda t: tuple(int(v) for v in t.split("/"))
+    fits = stages.add_parser("fit-batch", help="TPM fits for every (days, trial) of a campaign folder")
+    fits.add_argument("train_dir"); fits.add_argument("val_dir"); fits.add_argument("output_dir")
+    fits.add_argument("--days", type=_ints, required=True); fits.add_argument("--trials", type=_ints, required=True)
+    fits.add_argument("--components", type=int, default=128); fits.add_argument("--uncertainty", default="6h")
+    fits.add_argument("--shard", type=shard, default=(0, 1), help="I/N: every N-th job from I")
+    saas = stages.add_parser("saa-batch", help="SAA solves on the same days as the TPM fits (Gurobi)")
+    saas.add_argument("train_dir"); saas.add_argument("output_dir")
+    saas.add_argument("--days", type=_ints, required=True); saas.add_argument("--trials", type=_ints, required=True)
+    saas.add_argument("--eps", type=lambda t: [float(v) for v in t.split(",")], default=[0.01, 0.05, 0.10])
+    saas.add_argument("--time-limit", type=float, default=3600.0); saas.add_argument("--threads", type=int, default=9)
+    saas.add_argument("--shard", type=shard, default=(0, 1), help="I/N: every N-th job from I")
+    scores = stages.add_parser("evaluate", help="score TPM and SAA plans against the reference; writes evaluation.csv")
+    scores.add_argument("output_dir"); scores.add_argument("--reference", default="data/case_b/reference_summary.csv")
     args = parser.parse_args(argv)
+
+    if args.stage in ("fit-batch", "saa-batch", "evaluate"):
+        from . import campaign
+
+        if args.stage == "fit-batch":
+            return campaign.fit_batch(args.train_dir, args.val_dir, args.output_dir, args.days, args.trials,
+                                      components=args.components, uncertainty=args.uncertainty, shard=args.shard)
+        if args.stage == "saa-batch":
+            return campaign.saa_batch(args.train_dir, args.output_dir, args.days, args.trials, args.eps,
+                                      time_limit=args.time_limit, threads=args.threads, shard=args.shard)
+        return print(campaign.evaluate(args.output_dir, args.reference).groupby(["eps", "method", "days"]).feasible.mean())
 
     if args.stage == "milp-batch":
         from ..case_a.milp import solve_pending

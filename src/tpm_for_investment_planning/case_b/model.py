@@ -53,19 +53,36 @@ def floors(uncertainty: str) -> tuple[float, ...]:
 
 
 @lru_cache(maxsize=None)
-def _day_summaries(seed: int, chunk: int, chunk_days: int, uncertainty: str = "daily") -> pd.DataFrame:
-    """Columns u0, u1, ...: mean wind CF per block, then demand MWh per block (system, or per load bus), for one
-    (load seed, chunk) as the study drew them."""
-    weather, hours = _weather(), _hours(uncertainty)
+def day_hours(seed: int, chunk: int, chunk_days: int = 500):
+    """Hourly wind CF (days x 24) and bus -> hourly load MW (days x 24) for one (load seed, chunk), as the study
+    drew them; also the dates. SAA embeds these hours; the TPM sees their block summaries."""
+    weather = _weather()
     days = slice(chunk * chunk_days, (chunk + 1) * chunk_days)
     temperature = weather["temperature"].iloc[days]
     loads = demand.bus_loads(temperature, seed=seed * 10_000 + chunk)
     assert len(loads) == LOAD_BUSES
-    blocks = lambda x: x.reshape(len(x), -1, hours)
-    cf = blocks(wind.capacity_factor(weather["wind"].iloc[days].to_numpy())).mean(axis=2)
-    series = [frame.to_numpy() for frame in loads.values()] if uncertainty == "6h-bus" else [sum(f.to_numpy() for f in loads.values())]
-    values = np.column_stack([cf, *(blocks(x).sum(axis=2) for x in series)])
-    return pd.DataFrame(values, index=temperature.index, columns=[f"u{i}" for i in range(values.shape[1])])
+    return temperature.index, wind.capacity_factor(weather["wind"].iloc[days].to_numpy()), {b: f.to_numpy() for b, f in loads.items()}
+
+
+@lru_cache(maxsize=None)
+def _day_summaries(seed: int, chunk: int, chunk_days: int, uncertainty: str = "daily") -> pd.DataFrame:
+    """Columns u0, u1, ...: mean wind CF per block, then demand MWh per block (system, or per load bus)."""
+    dates, cf, loads = day_hours(seed, chunk, chunk_days)
+    blocks = lambda x: x.reshape(len(x), -1, _hours(uncertainty))
+    series = list(loads.values()) if uncertainty == "6h-bus" else [sum(loads.values())]
+    values = np.column_stack([blocks(cf).mean(axis=2), *(blocks(x).sum(axis=2) for x in series)])
+    return pd.DataFrame(values, index=dates, columns=[f"u{i}" for i in range(values.shape[1])])
+
+
+def saa_inputs(days, chunk_days: int = 500):
+    """Bus -> (K x 24) load and (K x 24) wind CF for pool days given as (load seed, date), in that order."""
+    position = {d: i for i, d in enumerate(_weather()["temperature"].index)}
+    rows = []
+    for seed, date in days:
+        dates, cf, loads = day_hours(seed, position[date] // chunk_days, chunk_days)
+        k = dates.get_loc(date)
+        rows.append((cf[k], {b: x[k] for b, x in loads.items()}))
+    return {b: np.array([r[1][b] for r in rows]) for b in rows[0][1]}, np.array([r[0] for r in rows])
 
 
 def load_pool(study_dir, chunk_days: int = 500, uncertainty: str = "daily") -> pd.DataFrame:
