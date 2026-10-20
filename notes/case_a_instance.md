@@ -195,11 +195,11 @@ solve 48 s, 286 binaries; driver `data/fits/campaign-6h.sh`). K = 256 was slight
 542 binaries and a median solve of 269 s, so it was stopped (`sweep-6h-k256-pool10k`, fits only). Share of trials whose
 decision is truly safe:
 
-| eps | days | SAA | TPM daily | TPM 6 h | TPM 6 h cost gap | paired: only TPM / only SAA safe |
+| eps | days | SAA | TPM daily | TPM 6 h | TPM 6 h cost gap | paired: only TPM / only SAA safe (no decision = not safe) |
 |---|---|---|---|---|---|---|
 | 0.10 | 50 / 2,000 | 30% / 70% | 27% / 47% | 50% / 53% | +1.4% / -0.5% | 14 / 16 |
-| 0.05 | 50 / 2,000 | 37% / 63% | 43% / 63% | 73% / 70% | +8.2% / -0.3% | 48 / 3 |
-| 0.01 | 50 / 2,000 | 13% / 33% | 20% / 37% | 0% / 77% | - / +23% | 52 / 0 |
+| 0.05 | 50 / 2,000 | 37% / 63% | 43% / 63% | 73% / 70% | +8.2% / -0.3% | 48 / 4 |
+| 0.01 | 50 / 2,000 | 13% / 33% | 20% / 37% | 0% / 77% | - / +23% | 52 / 30 (52 / 0 where the TPM decides) |
 
 **Open item: conservatism at eps = 0.01.** The TPM decides only when the model has a design with risk <= 1%, which
 happens in 0-17% of trials up to 200 days and 80% at 2,000 days. When it decides, the design is always truly safe but
