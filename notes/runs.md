@@ -4,7 +4,7 @@ Operations log for the long runs behind Case A and Case B. Keep it current:
 add a row when a run starts, update its status when it ends. Results and
 their interpretation belong in `notes/case_a_instance.md` and
 `notes/case_b_instance.md`; this note is about running things. Last update:
-18 Oct 2026.
+20 Oct 2026.
 
 ## Conventions on srv-01
 
@@ -42,6 +42,10 @@ their interpretation belong in `notes/case_a_instance.md` and
 | Case A evaluation | `case-a evaluate OUT TRAIN [--reference CSV]` | Re-run (minutes); writes `OUT/evaluation.csv`. |
 | Case B simulation | `case-b study DIR --load-seeds .. [--firm-mw6 MW]` | Yes: one atomic job file per (seed, chunk, plan); existing files are skipped. |
 | Case B reference summary | `case-b reference DIR [DIR ...] --output CSV` | Re-run (seconds); tau and the eps grid come from `garver.py`. |
+| Case B TPM fits | `case-b fit-batch TRAIN VAL OUT --days .. --trials .. [--uncertainty 6h] [--shard I/N]`, one process per GPU (`CUDA_VISIBLE_DEVICES`) | Yes: a job with `fit.json` is skipped. |
+| Case B TPM MILPs | `case-b milp-batch OUT --workers 3 --threads 3` | Yes: skips fits that already have `milp-eps<eps>.json`. |
+| Case B SAA | `case-b saa-batch TRAIN OUT --days .. --trials .. [--eps ..] [--time-limit 3600] [--threads 9] [--shard I/N]`, one 10-core block per queue | Yes: skips existing `saa-eps<eps>.json`; an interrupted solve restarts from scratch. |
+| Case B evaluation | `case-b evaluate OUT` | Re-run (seconds); writes `OUT/evaluation.csv`. |
 
 ## Data inventory (current)
 
@@ -79,6 +83,8 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/case_b/reference_summary.csv` | P(failure day) per plan at tau = 1% | `case-b reference` | done |
 | `data/case_b/train-s10`, `val-s20` | training / validation pools: all days, load seeds 10 / 20 | driver `data/case_b/pools.sh` (ran from the since-removed `-caseb` worktree; `case-b study` from any checkout reproduces it) | done 17 Oct 09:44 |
 | `data/case_b/tpm-explore/` | TPM variants (K, selection, bus-6 feature) on 2,000 days | driver `data/case_b/tpm-explore.sh` (from the Case B TPM worktree) | done 17 Oct 09:49 |
+| `data/case_b/tpm-explore/K128-*-{daily,6h,6h-bus}` | TPM uncertainty resolutions, 500 and 2,000 days, trial 0, with their MILPs | `probe/tpm_explore6h.py`, then `case-b milp-batch` | done 19 Oct |
+| `data/case_b/campaign` | TPM (6h system, K = 128) vs plain SAA (1 h, 9 threads) on shared days: K in {10..1000} x 30 trials x 3 eps (SAA at K >= 200: 5 trials, eps 0.05); `evaluation.csv` | drivers `data/case_b/campaign.sh` (TPM; its SAA start failed on a log name) and `campaign-saa.sh` (SAA, cores 50-69) | done 19 Oct 23:28 |
 | `data/case_b/probe/` | calibration probes, firm re-tuning, SAA scaling probe | scripts in that folder | done |
 
 ## Worktrees and branches
@@ -86,8 +92,9 @@ their interpretation belong in `notes/case_a_instance.md` and
 | Folder | Branch | Purpose | When to remove |
 |---|---|---|---|
 | `tpm_for_investment_planning` | `main` (or a short-lived branch) | main checkout; Case A runs launch from here | never |
-| `tpm_for_investment_planning-ablation` | `study/case-a-uncertainty-ablation` | block resolutions (`--uncertainty daily|6h|4h|2h|hourly[+month]`), two- and three-level mixtures, size-matched LearnSPN, the tempered likelihood (unused); unpushed. The 6h campaign runs from here | after its PR merges, not while the campaign runs |
-| `tpm_for_investment_planning-caseb-tpm` | `study/case-b-tpm` (pushed, no PR yet) | Case B TPM `case_b/model.py`; next: MILP attachment and the TPM vs SAA campaign | after its PR merges |
 
-Remove with `git worktree remove <folder>` and delete merged local branches
-with `git branch -d`.
+No other worktrees: `-ablation` and `-caseb-tpm` were removed on 20 Oct after their PRs (#21, #23) merged.
+
+To remove a worktree: unlink its `data` symlink, `git -C <folder> submodule deinit -f --all`,
+`git worktree remove --force <folder>`, then `git submodule init oel` in the main checkout (worktrees share the git
+config, so the deinit also unregisters `oel` there). Delete merged local branches with `git branch -d`.

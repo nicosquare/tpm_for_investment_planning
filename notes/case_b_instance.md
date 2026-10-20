@@ -390,19 +390,45 @@ K = 200 the solver cannot find a reasonable plan within 10 minutes.
 | Training design | All 96 configurations per sampled day; fitted denominator | Same as Case A | Known denominator (kept as a possible ablation) |
 | Reference | All 6,938 weather days x 3 load draws per plan, frozen before fits | Resolves every optimum conclusively at eps 0.10 / 0.05 / 0.01 | Adaptive Monte Carlo; fixed 2,000 days (500-day probes misjudged the cost-80 plan) |
 
+## TPM vs SAA campaign (19 Oct 2026)
+
+Results notebook: `notebooks/case_b_results.ipynb`. Data: `data/case_b/campaign/evaluation.csv`.
+
+**Setup:**
+- **TPM:** one-level mixture, K = 128, over the corridor counts, the failure day and the day's uncertainty at 6-hour
+  blocks (4 wind CF + 4 system demand values). Per-bus demand (24 values) was less accurate.
+- **MILP attachment:** sp-tpm categorical log-ratio graphs, 269 binaries. It matched enumeration over the 96 plans on
+  every exploration fit.
+- **SAA:** plain formulation, 1 h and 9 threads per solve.
+- **Design:** the same K training days for both methods, K in {10, 20, 50, 100, 200, 500, 1000}, 30 trials x eps in
+  {0.01, 0.05, 0.10}. SAA at K >= 200 ran 5 trials at eps = 0.05 only, since each solve takes up to the full hour.
+
+| | 10 days | 100 days | 200 days | 500 days | 1,000 days |
+|---|---|---|---|---|---|
+| SAA median solve (eps 0.05) | 0.5 s | 4 min | 50 min (1/5 at the limit) | limit in 5/5: 2 incumbents of cost 262, 3 without a plan | limit in 5/5, no plan |
+| TPM MILP median solve | 21 s | 20 s | 20 s | 17 s | 18 s |
+
+**Decisions** (share truly safe; paired counts treat no plan as not safe):
+- **eps = 0.10:** TPM 80-100% safe vs SAA 53-100%; paired 13 vs 1.
+- **eps = 0.05:** TPM 70-93% safe; its cost premium is +30-55% at 10-20 days and about 0-2% from 200 days. SAA is
+  83-90% safe up to 100 days, then fails to solve. Paired 25 vs 9.
+- **eps = 0.01:** the TPM decides in 0-23% of trials up to 50 days, as in Case A. From 200 days it decides in
+  87-100%, always safely, and its premium falls to +3% at 1,000 days. SAA's plans at 10-50 days are mostly unsafe
+  (below 1/K it cannot see the risk). Paired, SAA wins 45 vs 12 because the TPM declines to decide; among trials
+  where both return a plan, the TPM wins 12 vs 0.
+
+Three plans tie at cost 80 for eps = 0.10, and three at cost 110 for eps = 0.01. Both methods pick among ties
+arbitrarily.
+
 ## Open items and next steps
 
-1. TPM for Case B: categorical mixture over the 5 corridor counts plus the
-   failure event, attached with sp-tpm as in Case A; does it recover
-   P(failure day | n) across the 96 plans? (main Case B risk)
-2. Case B training pool (independent load draws), then the TPM vs SAA campaign
-   over K with equal budgets.
-3. SAA: decide the budget, the K grid, and a strengthened variant (see the SAA
-   section).
-4. Wind: the generic curve gives a capacity factor of 0.17 (real onshore
-   turbines there: about 0.25-0.30); acceptable because the wind capacity was
-   calibrated with it, but to be stated in the paper.
-5. G2 candidate sets; RTS-24 data if time allows.
+1. **Strengthened SAA:** test one variant (tighter big-M, valid inequalities or decomposition) or state the limitation.
+2. **SAA coverage:** more trials or eps values at K >= 200 if reviewers ask, at up to 1 h each.
+3. **eps = 0.01 conservatism:** shared with Case A. The untested remedy is selecting the checkpoint by log-scale
+   risk error.
+4. **Wind:** the generic turbine curve gives a capacity factor of 0.17 (real onshore turbines there: about
+   0.25-0.30). Acceptable because the wind capacity was calibrated with it, but to be stated in the paper.
+5. **Scale:** G2 candidate sets; RTS-24 data if time allows.
 
 ## Practical notes
 
