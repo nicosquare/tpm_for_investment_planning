@@ -19,6 +19,7 @@ from tpm import build_categorical_mixture
 from tpm.categorical_gurobi import attach_categorical_log_ratio, evaluate_categorical_log_ratio
 
 from ..case_a.milp import log_ratio_records
+from ..encoding import attach_max_only
 from . import garver
 from .model import CORRIDORS, conditional_risk, model_config
 
@@ -33,13 +34,14 @@ def load_fit(fit_dir):
     return model
 
 
-def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -> dict:
-    """Solve the MILP and compare it with enumerating the model's exact and PWL risks over all plans."""
+def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9) -> dict:
+    """Solve the MILP and compare it with enumerating the model's exact and PWL risks over all plans. ``encoding``:
+    "pwl" (sp-tpm, ``points`` per curve) or "max" (max approximation, SPN-Max)."""
     import gurobipy as gp
 
     model = load_fit(fit_dir)
     started = time.perf_counter()
-    records = log_ratio_records(model, eps)
+    records = log_ratio_records(model, eps, points)
     compile_seconds = time.perf_counter() - started
 
     milp = gp.Model("case-b")
@@ -49,7 +51,10 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
     levels = {c: range(garver.CANDIDATES[c] + 1) for c in CORRIDORS}
     selectors = [[milp.addVar(vtype=gp.GRB.BINARY, name=f"n_{c}_{k}") for k in levels[c]] for c in CORRIDORS]
     decisions = [milp.addVar(vtype=gp.GRB.INTEGER, lb=0, ub=garver.CANDIDATES[c], name=f"n_{c}") for c in CORRIDORS]
-    attach_categorical_log_ratio(milp, decisions, selectors, records)
+    if encoding == "max":
+        attach_max_only(milp, decisions, selectors, records, eps)
+    else:
+        attach_categorical_log_ratio(milp, decisions, selectors, records)
     milp.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * k * z for c, zs in zip(CORRIDORS, selectors)
                                   for k, z in zip(levels[c], zs)), gp.GRB.MINIMIZE)
     milp.optimize()
@@ -57,12 +62,12 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
     plans = garver.configurations()
     exact = conditional_risk(model)
     grid = np.array([[p[c] for c in CORRIDORS] for p in plans])
-    pwl = np.exp(evaluate_categorical_log_ratio(log_ratio_records(model, None), grid))
+    pwl = np.exp(evaluate_categorical_log_ratio(log_ratio_records(model, None, points), grid))
     cost = np.array([garver.investment_cost(p) for p in plans])
     best = int(np.where(exact <= eps, cost, np.inf).argmin())
 
     result = dict(
-        eps=eps, status=milp.Status, solve_seconds=milp.Runtime, compile_seconds=compile_seconds,
+        eps=eps, encoding=encoding, points=points, status=milp.Status, solve_seconds=milp.Runtime, compile_seconds=compile_seconds,
         gap=milp.MIPGap if milp.SolCount else None,
         size=dict(variables=milp.NumVars, binaries=milp.NumBinVars, constraints=milp.NumConstrs, sos=milp.NumSOS),
         enumerated=dict(plan=plans[best], cost=float(cost[best]), exact_p=float(exact[best])) if exact[best] <= eps else None,

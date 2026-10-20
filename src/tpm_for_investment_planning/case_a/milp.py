@@ -23,9 +23,11 @@ from tpm import build_categorical_mixture, categorical_mixture_parameters
 from tpm.categorical_gurobi import (
     attach_categorical_log_ratio,
     compile_categorical_log_ratio,
+    curves,
     evaluate_categorical_log_ratio,
 )
 
+from ..encoding import attach_max_only
 from .model import conditional_risk, model_config
 from .study import BATTERY_UNIT, PANEL_UNIT
 
@@ -49,7 +51,8 @@ def load_fit(fit_dir):
     return model, batteries, solars, costs
 
 
-def log_ratio_records(model, eps: float | None):
+def log_ratio_records(model, eps: float | None, points: int = 9):
+    """sp-tpm's compiled log-ratio graphs; ``points`` per piecewise-linear exp/log curve (sp-tpm's default is 9)."""
     with torch.no_grad():
         parameters = categorical_mixture_parameters(model)
         denominator = torch.log_softmax(parameters["mixture_logits"], 0)
@@ -57,17 +60,19 @@ def log_ratio_records(model, eps: float | None):
         numerator = denominator + torch.log_softmax(event_logits, 1)[:, 1]
         tables = [torch.log_softmax(logits, 1).numpy() for logits in decision_logits]
     return compile_categorical_log_ratio(
-        denominator.numpy(), numerator.numpy(), tables, log_limit=None if eps is None else math.log(eps)
+        denominator.numpy(), numerator.numpy(), tables, log_limit=None if eps is None else math.log(eps),
+        curve_values=curves(len(denominator), points),
     )
 
 
-def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -> dict:
-    """Solve the MILP and compare it with enumerating the model's exact and PWL risks."""
+def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9) -> dict:
+    """Solve the MILP and compare it with enumerating the model's exact and PWL risks. ``encoding``: "pwl" (sp-tpm,
+    ``points`` per curve) or "max" (max approximation, the original paper's SPN-Max)."""
     import gurobipy as gp
 
     model, batteries, solars, (battery_cost, solar_cost) = load_fit(fit_dir)
     started = time.perf_counter()
-    records = log_ratio_records(model, eps)
+    records = log_ratio_records(model, eps, points)
     compile_seconds = time.perf_counter() - started
 
     milp = gp.Model("case-a")
@@ -82,7 +87,10 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
         milp.addVar(vtype=gp.GRB.INTEGER, lb=0, ub=len(batteries) - 1, name="battery"),
         milp.addVar(vtype=gp.GRB.INTEGER, lb=0, ub=len(solars) - 1, name="solar"),
     ]
-    attach_categorical_log_ratio(milp, decisions, selectors, records)
+    if encoding == "max":
+        attach_max_only(milp, decisions, selectors, records, eps)
+    else:
+        attach_categorical_log_ratio(milp, decisions, selectors, records)
     milp.setObjective(
         gp.quicksum(c * z for c, z in zip(battery_cost, selectors[0]))
         + gp.quicksum(c * z for c, z in zip(solar_cost, selectors[1])),
@@ -92,12 +100,14 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3) -
 
     exact = conditional_risk(model, (len(batteries), len(solars)))
     grid = np.array([(b, s) for b in range(len(batteries)) for s in range(len(solars))])
-    pwl = np.exp(evaluate_categorical_log_ratio(log_ratio_records(model, None), grid)).reshape(exact.shape)
+    pwl = np.exp(evaluate_categorical_log_ratio(log_ratio_records(model, None, points), grid)).reshape(exact.shape)
     cost = battery_cost[:, None] + solar_cost[None, :]
     enumerated = np.unravel_index(np.where(exact <= eps, cost, np.inf).argmin(), cost.shape)
 
     result = dict(
         eps=eps,
+        encoding=encoding,
+        points=points,
         status=milp.Status,
         solve_seconds=milp.Runtime,
         compile_seconds=compile_seconds,
