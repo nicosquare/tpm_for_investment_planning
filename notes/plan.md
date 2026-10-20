@@ -172,6 +172,12 @@ Remaining experiments, in order. Each produces a results notebook in `notebooks/
 | 5 | Shifted-distribution test: score existing decisions against a reference simulated under shifted inputs | R1-Q4 | ~0.5 day code + background simulation | which shift (decision) |
 | 6 | Discriminative-surrogate baseline (e.g. logistic regression or small ReLU NN for P(failure \| plan) in the same MILP) | R2-3 (D2e) | ~2 days | run or argue in text (decision) |
 
+**Status (20 Oct):**
+- **Experiments 1 and 2 done** (PR #26): `notebooks/approximation_and_effort.ipynb`, data in `data/experiments/encoding/`.
+  - The notebook also validates the propagated error bound of the follow-up ICLR paper: it holds at every design but
+    is loose (uniform: x32 on the risk at 9 points; design-specific: 25-40x above the observed error).
+  - SPN-Max overestimates risk, which explains the submitted paper's infeasible runs.
+
 **Order:**
 1. 1 and 2 now, while the G2 design is written for approval; start 5's simulation in the background.
 2. Then 3 and 4 together, so that G2's SAA uses the strengthened version.
