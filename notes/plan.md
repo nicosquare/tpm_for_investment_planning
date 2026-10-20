@@ -151,6 +151,48 @@ The instance, its calibration and the reasons for each choice are in
 
 Request an extension right after the week-2 probe if Case B looks at risk.
 
+## Experiment plan after the reviewer audit (20 Oct 2026)
+
+Audit of the tracker comments against the campaigns. **Evidence already exists** (it needs writing up, not runs) for:
+- E3 and R2-8: data size vs decision quality, both cases;
+- R4-3: SAA, both cases;
+- R4-4 and R1-Q4: out-of-sample feasibility, cost and violation;
+- R2-7: the reference with Wilson intervals;
+- R4-5: simulator details, tau and the piecewise-linear error;
+- R1-Q2: MILP size independent of data with a fixed structure.
+
+Remaining experiments, in order. Each produces a results notebook in `notebooks/`.
+
+| # | Experiment | Answers | Effort | Depends on |
+|---|---|---|---|---|
+| 1 | Approximation-error study on existing fits: (a) model risk vs MILP piecewise-linear risk against the distance to eps; (b) number of curve points (3 / 5 / 9 / 17) vs MILP size, solve time and decision; (c) SPN-Max (max approximation) as the comparison encoding | E3, R2-4, R3-4, R1-Q3 | ~1 day code; no new fits | - |
+| 2 | Total-effort table: simulation + fit + MILP (TPM) vs build + solve (SAA), per data size, both cases | R2-5 | hours; timings already recorded | - |
+| 3 | G2: Garver with a non-enumerable candidate set. Training samples random plans per day (known p(plan)); the truth for returned plans comes from simulating them on the reference days. Dimensionality sweep 5 -> 8 -> 11 -> 15 corridors (enumeration and SAA vs TPM MILP) | E2, R2-6, R2-9, R3-3, R4-2 | 3-5 days incl. simulations | G2 scope (decision) |
+| 4 | Strengthened SAA: start solution + per-day big-M on G1 at 100-500 days, then in G2 | R4-3, R3-2 | 1-2 days code, ~1 day solves | before G2's SAA runs |
+| 5 | Shifted-distribution test: score existing decisions against a reference simulated under shifted inputs | R1-Q4 | ~0.5 day code + background simulation | which shift (decision) |
+| 6 | Discriminative-surrogate baseline (e.g. logistic regression or small ReLU NN for P(failure \| plan) in the same MILP) | R2-3 (D2e) | ~2 days | run or argue in text (decision) |
+
+**Status (20 Oct):**
+- **Experiments 1 and 2 done** (PR #26): `notebooks/approximation_and_effort.ipynb`, data in `data/experiments/encoding/`.
+  - The notebook also validates the propagated error bound of the follow-up ICLR paper: it holds at every design but
+    is loose (uniform: x32 on the risk at 9 points; design-specific: 25-40x above the observed error).
+  - SPN-Max overestimates risk, which explains the submitted paper's infeasible runs.
+
+**Order:**
+1. 1 and 2 now, while the G2 design is written for approval; start 5's simulation in the background.
+2. Then 3 and 4 together, so that G2's SAA uses the strengthened version.
+3. 6 only if decided.
+
+**Target:** all experiments by 10 Nov (tracker timeline).
+
+**Pending decisions:**
+- G2 scope: candidate-set size, and RTS-24 as a stretch goal or not;
+- the shift for 5: load growth, another weather period, or both;
+- whether to run 6.
+
+**Not experiments, revisited later:** theory (R4-1, E3 bounds, D3 denominator soundness), novelty text and the
+flowchart (E1, R2-1/2, R3-1), and reconciling the claims in tracker section 4 (DRO, "conservative bias", objective).
+
 ## Setup
 
 - uv project, Python 3.12, package `tpm_for_investment_planning` under `src/`.
@@ -160,7 +202,8 @@ Request an extension right after the week-2 probe if Case B looks at risk.
   then bump the submodule pointer here. Optional Gurobi as a group.
 - Conventions: one branch and small PR per step; tests offline and
   fixture-backed; long runs detached; truth frozen before fits; every result
-  saved with its config, seed, source revision and OEL revision.
+  saved with its config, seed, source revision and OEL revision. Every experiment's results are shown in a
+  notebook in `notebooks/` that reads the frozen outputs and reruns nothing.
 - General pieces go straight into OEL (grid import cap, SAA baselines). The
   Case B network model uses PyPSA in this repo (see Case B). This repo keeps what is paper-specific:
   instance configs, campaigns, analysis and figures.
@@ -168,6 +211,5 @@ Request an extension right after the week-2 probe if Case B looks at risk.
 ## Open items
 
 - Confirm the legacy episode definition and the 45,000-simulation split.
-- Case B: see open items in `notes/case_b_instance.md` (next: probe step 4,
-  crude TPM fit on sampled days).
+- Experiments: see "Experiment plan after the reviewer audit" above; Case B details in `notes/case_b_instance.md`.
 - D6 extension; D7 owners.
