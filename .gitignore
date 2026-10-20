@@ -221,3 +221,7 @@ __marimo__/
 
 # Fetched and fitted data (PVGIS TMY cache, fitted artifacts); regenerate with scripts/
 data/
+
+.omc/
+# TEP notebook environment (notebooks/Garver6/requirements-tep.txt)
+.venv-tep/
