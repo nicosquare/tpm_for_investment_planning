@@ -67,14 +67,21 @@ def case(config: dict[str, int], loads_mw: dict[int, float], wind_mw: float, fir
                 branch=np.array(branch, float), gencost=np.array(cost, float))
 
 
+# PIPS retries for hours that do not converge with the defaults: shedding costs 10^4 x generation, and the default
+# 1e-6 tolerances then often stall (20 Oct probe: all 46 non-converged hours of the weakest plan converged with 1e-5).
+RETRIES = (dict(), dict(PDIPM_MAX_IT=500, PDIPM_GRADTOL=1e-5, PDIPM_COMPTOL=1e-5, PDIPM_COSTTOL=1e-5),
+           dict(OPF_ALG=565, PDIPM_MAX_IT=500, PDIPM_GRADTOL=1e-5, PDIPM_COMPTOL=1e-5, PDIPM_COSTTOL=1e-5))
+
+
 def shed_mw(config, loads_mw: dict[int, float], wind_mw: float, firm_mw6: float = garver.FIRM_MW6,
             shunt_fraction: float | None = None) -> float | None:
-    """MW shed by the AC OPF in one hour, or None when the OPF does not converge."""
+    """MW shed by the AC OPF in one hour, or None when no attempt in ``RETRIES`` converges."""
     from pypower.api import ppoption, runopf
 
     ppc = case(config, loads_mw, wind_mw, firm_mw6, shunt_fraction)
-    result = runopf(ppc, ppoption(VERBOSE=0, OUT_ALL=0))
-    if not result["success"]:
-        return None
-    served = -result["gen"][:, 1][result["gen"][:, 9] < 0].sum()  # dispatchable loads are the generators with Pmin < 0
-    return float(sum(p for p in loads_mw.values() if p > 0) - served)
+    for options in RETRIES:
+        result = runopf(ppc, ppoption(VERBOSE=0, OUT_ALL=0, **options))
+        if result["success"]:
+            served = -result["gen"][:, 1][result["gen"][:, 9] < 0].sum()  # dispatchable loads: generators with Pmin < 0
+            return float(sum(p for p in loads_mw.values() if p > 0) - served)
+    return None
