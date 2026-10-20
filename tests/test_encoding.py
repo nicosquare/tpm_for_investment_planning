@@ -34,6 +34,8 @@ def test_exact_encoding_matches_the_model_and_finer_curves_are_closer(tmp_path):
     assert np.allclose(r["exact"], model.conditional_risk(mixture))
     errors = [np.abs(r[f"pwl{p}"] - r["exact"]).mean() for p in POINTS]
     assert errors[-1] < errors[0]
+    for p in POINTS:  # the design-specific bound holds at every design
+        assert (np.abs(np.log(r[f"pwl{p}"] / r["exact"])) <= r[f"bound{p}"] + 1e-9).all()
 
 
 def test_max_only_milp_matches_enumeration_of_the_max_risk(tmp_path):

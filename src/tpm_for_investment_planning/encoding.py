@@ -15,13 +15,25 @@ from tpm.categorical_gurobi import evaluate_categorical_log_ratio
 POINTS = (3, 5, 9, 17)
 
 
+def instance_bound(records, grid) -> np.ndarray:
+    """Design-specific bound on |log pwl risk - log exact risk|: for each query root,
+    |H(Q) - log Q| + sum_j |E(u_j) - exp(u_j)| at the design's own shifted scores u_j (Q = sum_j E(u_j)),
+    i.e. the local sum-node bound of the error-propagation argument without its worst case over children."""
+    total = 0.0
+    for q in evaluate_categorical_log_ratio(records, grid, details=True)["queries"]:
+        total = total + np.abs(q["logarithm"] - np.log(q["total"])) + np.abs(q["exponential"] - np.exp(q["relative"])).sum(1)
+    return total
+
+
 def risks(records_by_points: dict, grid) -> dict[str, np.ndarray]:
-    """{"exact", "max", "pwl<N>"} -> risk of every decision row of ``grid`` (integer category per decision)."""
+    """{"exact", "max", "pwl<N>", "bound<N>"} -> value for every decision row of ``grid`` (integer category per decision);
+    bound<N> is ``instance_bound`` of the N-point encoding."""
     den, num = evaluate_categorical_log_ratio(next(iter(records_by_points.values())), grid, details=True)["queries"]
     out = {"exact": np.exp(logsumexp(num["terms"], 1) - logsumexp(den["terms"], 1)),
            "max": np.exp(num["maximum"] - den["maximum"])}
     for points, records in records_by_points.items():
         out[f"pwl{points}"] = np.exp(evaluate_categorical_log_ratio(records, grid))
+        out[f"bound{points}"] = instance_bound(records, grid)
     return out
 
 
