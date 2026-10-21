@@ -92,6 +92,9 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/experiments/saa_probe` | SAA MILP timing probe, 50-1,000 days | `case-a saa-batch` | done 20 Oct |
 | `data/archive-pre-residual-days/`, `data/archive-grid-150/` | earlier instances (smooth load; 150 designs) | | archive |
 
+Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers are kept as records in
+`data/notebook_generators/`.
+
 ### Case B (Garver G1, real-load model, tau = 1%)
 
 | Folder | What | Produced by | Status |
