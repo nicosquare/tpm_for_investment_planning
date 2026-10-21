@@ -13,7 +13,8 @@ from tpm_for_investment_planning.case_a.milp import solve
 from tpm_for_investment_planning.case_a.model import TRAINING, conditional_risk, fit
 
 
-def test_milp_matches_enumeration_of_the_fitted_model(tmp_path):
+def _small_fit(tmp_path):
+    """A K = 8 mixture fitted on 3 batteries x 2 PV options with known risks, saved as a fit folder."""
     rng = np.random.default_rng(1)
     batteries, solars = ["bat-2", "bat-4", "bat-6"], ["pv-10", "pv-20"]
     truth = np.array([[0.6, 0.4], [0.2, 0.08], [0.06, 0.01]])
@@ -31,9 +32,20 @@ def test_milp_matches_enumeration_of_the_fitted_model(tmp_path):
         {"battery_option_id": np.repeat(batteries, 2), "solar_option_id": solars * 3,
          "tpm_p": conditional_risk(model, (3, 2)).ravel()}
     ).to_csv(tmp_path / "risk.csv", index=False)
+    return tmp_path
 
-    result = solve(tmp_path, 0.1, threads=1)
+
+def test_milp_matches_enumeration_of_the_fitted_model(tmp_path):
+    result = solve(_small_fit(tmp_path), 0.1, threads=1)
 
     assert result["status"] == 2
     assert result["milp"]["cost"] == result["enumerated"]["cost"]
     assert result["milp"]["pwl_p"] <= 0.1 + 1e-6
+
+
+def test_group_cuts_keep_the_decision(tmp_path):
+    """With the group no-good cuts the MILP returns the same cost as without them."""
+    fit = _small_fit(tmp_path)
+    for eps in (0.05, 0.10):
+        plain, cut = solve(fit, eps, threads=1), solve(fit, eps, threads=1, cuts=True)
+        assert plain["status"] == cut["status"] == 2 and abs(plain["milp"]["cost"] - cut["milp"]["cost"]) < 1e-6

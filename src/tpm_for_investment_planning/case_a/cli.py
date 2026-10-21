@@ -53,6 +53,7 @@ def main(argv=None) -> None:
     batch.add_argument("--eps", type=lambda t: [float(v) for v in t.split(",")], default=[0.01, 0.05, 0.10])
     batch.add_argument("--workers", type=int, default=3)
     batch.add_argument("--threads", type=int, default=3)
+    batch.add_argument("--cuts", action="store_true", help="add the categorical group no-good cuts (callback)")
     saa = stages.add_parser("saa-batch", help="SAA MILPs (controller in the constraints) on the same days as the fits")
     saa.add_argument("train_dir")
     saa.add_argument("sweep_dir")
@@ -114,7 +115,7 @@ def main(argv=None) -> None:
     elif args.stage == "milp-batch":
         from .milp import solve_pending
 
-        solve_pending(args.sweep_dir, args.eps, workers=args.workers, threads=args.threads)
+        solve_pending(args.sweep_dir, args.eps, workers=args.workers, threads=args.threads, cuts=args.cuts)
     elif args.stage == "saa-batch":
         from .saa_milp import solve_batch
 
