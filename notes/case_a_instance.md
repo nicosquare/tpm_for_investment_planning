@@ -210,3 +210,75 @@ component shares one failure rate across several designs, which pulls small risk
 
 Untested idea: select the checkpoint by log-scale risk error (Case B's `selection="log"`) instead of MAE, which is
 dominated by high-risk designs. Until then, report the conservatism as it is: never unsafe, shrinking with data.
+
+## SAA as a MILP (20-21 Oct 2026)
+
+Until 20 Oct, SAA was solved by enumeration: counting each design's failure days among the K training days, which is
+exact because designs are enumerable and every design is simulated on every day. SAA is now a **chance-constrained
+MILP** over the same K days (`case_a/saa_milp.py`, `case-a saa-batch`), as in Case B:
+- **Decisions:** one battery option and one PV option (one-hot); objective: investment cost.
+- **Operation:** OEL's rule-based PV self-consumption controller, written as exact hour-by-hour constraints for every
+  day:
+  - residual = load - per-kW PV x PV size;
+  - charge = min(surplus, charge limit, room / efficiency); discharge = min(deficit, discharge limit, efficiency x
+    stored energy);
+  - state of charge starts at 50%;
+  - unmet = max(0, residual - discharge - 3 kW).
+
+  The min/max operations are Gurobi general constraints. Only scenario inputs enter: hourly load and the per-kW PV
+  profile of each day.
+- **Failure:** a day fails if its unmet energy exceeds 1% of its load; at most floor(eps K) failing days.
+- **Validation:**
+  - a numpy replica of the controller matches the simulator on all 225,000 validation rows;
+  - with the design fixed, the MILP reproduces the unmet energy;
+  - in the campaign its decision equals the exact SAA optimum in all 393 solves that reached optimality.
+
+**Canonical campaign** `data/fits/sweep-6h-k128-pool10k`: 6-hour TPM (C = 128) vs SAA MILP on the same days.
+- **Trials:** TPM 30 at every size; SAA 30 up to 500 days, 10 at 1,000, and 5 at 2,000 days at eps 0.05 only (its
+  solves reach the 1-hour limit there).
+- **Computation:**
+  - SAA median solve 1.5 s at 50 days, 13 min at 1,000, about 55 min at 2,000 (2 of 5 at the limit); 337,000
+    variables and 2,030 binaries at 2,000 days.
+  - TPM MILP: 286 binaries, 35-60 s at every size, 2-3 s with the group cuts.
+- **Decisions:** at eps 0.05 the TPM is safer with scarce data (73-90% vs 37-47% up to 200 days; paired 42 vs 2
+  overall). SAA catches up with data and is safer at eps 0.10 from 1,000 days.
+
+Results and explanation notes: `notebooks/case_a_results.ipynb`.
+
+## Model capacity and solver cuts (21 Oct 2026)
+
+**The C = 128 error floor.** The 6-hour TPM's risk error stops falling at about 0.010 (capacity screen,
+`data/fits/explore-capacity/scores.csv`):
+
+| C | 2,000 days | 10,000 days |
+|---|---|---|
+| 128 | 0.0113 | 0.0101 |
+| 256 | 0.0100 | 0.0081 |
+| 512 | 0.0084 | 0.0055 |
+| 1,024 | 0.0079 | 0.0060 |
+
+- **The floor is capacity, not data.** With C = 512 the error keeps falling with data.
+- **Checkpoint selection by log-scale or boundary error changes nothing measurable.**
+- **Pruning does not help** (`data/experiments/pruning/pruning.csv`): almost every component dominates some design.
+  Allowing each query to lose 5% of its mass at any design removes only 4-7% of components.
+
+**Solver cuts.** Each component adds about 2 MILP binaries. Without help, every C = 512 MILP hits a 10-minute limit
+(gaps 44-79%). sp-tpm's categorical group no-good cuts (the follow-up paper's callback, `encoding.group_cut_callback`,
+`milp-batch --cuts`) work as follows:
+- at a node, the decision is rounded to a candidate;
+- if its encoded risk exceeds eps, a group of nearby designs is certified to exceed eps;
+- one inequality excludes the group.
+
+They never remove an accepted design (same decision in all 21 pairs where both reached optimality). Timing on the
+capacity fits (4 fits x 3 eps per C, `data/experiments/milp_cuts`):
+
+| C | Binaries | Without cuts | With cuts |
+|---|---|---|---|
+| 128 | 286 | median 51 s | median 2 s |
+| 256 | 542 | median 325 s, 2/12 at the limit | median 6 s |
+| 512 | 1,054 | 12/12 at the limit | median 93 s, max 586 s |
+
+With cuts, C = 512 is solvable but slower on small-data (smoother) fits (140-600 s at 100 days). So C = 128 stays
+canonical (re-solved with cuts), and C = 512 is a sensitivity run at 2,000 days (`data/fits/sweep-6h-c512-2000days`).
+
+The cuts need a cheap oracle of P(failure | design). The TPM provides one; for SAA every check costs K scenario solves.

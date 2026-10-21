@@ -178,6 +178,15 @@ Remaining experiments, in order. Each produces a results notebook in `notebooks/
     is loose (uniform: x32 on the risk at 9 points; design-specific: 25-40x above the observed error).
   - SPN-Max overestimates risk, which explains the submitted paper's infeasible runs.
 
+**Status (21 Oct):**
+- **Case A SAA is a MILP** (controller in the constraints), and the canonical Case A campaign is 6-hour TPM (C = 128)
+  vs SAA MILP (PR #28).
+- **The C = 128 error floor is capacity:** C = 512 lowers it. sp-tpm's group no-good cuts make the TPM MILP 25-50x
+  faster and C = 512 solvable; a C = 512 sensitivity run at 2,000 days is in progress (`notes/case_a_instance.md`).
+- **G1-AC stage added** (AC power flow): it scores the DC campaign's plans under AC; plan evaluation running
+  (`notes/case_b_instance.md`).
+- **Runs and incidents:** `notes/runs.md`.
+
 **Order:**
 1. 1 and 2 now, while the G2 design is written for approval; start 5's simulation in the background.
 2. Then 3 and 4 together, so that G2's SAA uses the strengthened version.

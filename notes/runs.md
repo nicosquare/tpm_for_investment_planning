@@ -4,7 +4,7 @@ Operations log for the long runs behind Case A and Case B. Keep it current:
 add a row when a run starts, update its status when it ends. Results and
 their interpretation belong in `notes/case_a_instance.md` and
 `notes/case_b_instance.md`; this note is about running things. Last update:
-20 Oct 2026.
+21 Oct 2026.
 
 ## Conventions on srv-01
 
@@ -31,6 +31,16 @@ their interpretation belong in `notes/case_a_instance.md` and
 - `data/` is git-ignored. Driver scripts in `data/` are records, not code;
   the commands below are the reference.
 
+- **Long runs from a dedicated worktree.** Every stage re-invokes `uv run`, so a job picks up whatever its checkout
+  holds at that moment. Before launching from a branch other than `main`:
+  - `git worktree add ../tpm_for_investment_planning-<name> <branch>`;
+  - symlink `data` and `oel` from the main checkout;
+  - `uv sync --group gurobi --group notebook`. Gurobi is an optional group: a plain `uv sync` drops it.
+
+  Never switch a checkout's branch while anything runs from it (incident log below).
+- **Stop jobs by process id, not by name pattern.** `pkill -f` / `pgrep -f` also match the shell running the command
+  (it happened twice). List the ids with `ps`, check their affinity with `taskset -cp`, and `kill` them.
+
 ## Resuming each kind of step
 
 | Step | Command | Resumable? |
@@ -38,7 +48,8 @@ their interpretation belong in `notes/case_a_instance.md` and
 | Case A simulation | `case-a study SAMPLES DIR --seed S [--batteries .. --panels ..]` | Only after it finished: OEL trusts shards listed in the manifest, which is written at the end. An interrupted run re-simulates and re-verifies every existing shard; for a crash before the manifest it is usually as fast to delete the folder and restart. |
 | Case A reference summary | `case-a reference DIR [DIR ...] --output CSV` | Re-run (minutes); pooled folders must have distinct seeds. |
 | Case A fits | `case-a sweep TRAIN VAL OUT --days .. --trials .. --components K [--uncertainty daily|hourly]` | Yes: a job with `fit.json` is done; unfinished claims are released at start. |
-| Case A MILPs | `case-a milp-batch OUT --workers 3 --threads 3` | Yes: skips fits that already have `milp-eps<eps>.json`. |
+| Case A MILPs | `case-a milp-batch OUT --workers 3 --threads 3 [--cuts]` (`--cuts`: sp-tpm's categorical group no-good cuts, same decisions, much faster) | Yes: skips fits that already have `milp-eps<eps>.json`. |
+| Case A SAA | `case-a saa-batch TRAIN OUT --days .. --trials .. [--eps ..] [--time-limit 3600] [--threads 9] [--shard I/N]`: the SAA MILP with the controller in the constraints, on the same days as the fits; one 10-core block per queue | Yes: skips existing `saa-eps<eps>.json`; an interrupted solve restarts from scratch. |
 | Case A evaluation | `case-a evaluate OUT TRAIN [--reference CSV]` | Re-run (minutes); writes `OUT/evaluation.csv`. |
 | Case B simulation | `case-b study DIR --load-seeds .. [--firm-mw6 MW]` | Yes: one atomic job file per (seed, chunk, plan); existing files are skipped. |
 | Case B reference summary | `case-b reference DIR [DIR ...] --output CSV` | Re-run (seconds); tau and the eps grid come from `garver.py`. |
@@ -70,8 +81,19 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/fits/explore-structure/S1b-*` | LearnSPN with size matched to the K = 256 mixture (structure on all rows, slices stop at rows/256, 4-way clustering), 6h and hourly, 500 days, trial 0 | `run_s1b.py RES DAYS TRIAL` from the ablation worktree (`UPDATES=3000` for longer training) | done 18 Oct |
 | `data/fits/explore-resolution/<res>` | one-level K = 128 at daily / 6h / 4h / 2h / hourly blocks, with and without a month column, 500 and 2,000 days x 3 trials; daily / 6h / 4h / hourly also at 5,000 days x 3 and 10,000 days x 1 | `run_res.py` (500 / 2,000 days), then `days.sh` through `case-a sweep --uncertainty <res>`; scores in `explore-hourly/scores.csv` and `days_scores.csv` | done 18 Oct |
 | `data/fits/explore-recipe` | training-recipe sweep: 6h / 4h / hourly x K {64, 128, 256} x learning rate {3e-3, 1e-3, 3e-4} x variance floor {x1, x3, x10}, 500 and 2,000 days x 3 trials (486 fits) | `run_recipe.py SHARD 5` (5 queues); scores in `explore-hourly/recipe_scores.csv` | done 17 Oct |
-| `data/fits/sweep-6h-k256-pool10k` | campaign with 6-hour blocks (4 GHI + 4 load), K = 256: 30 trials x {50..2000} days, 540 MILPs, `evaluation.csv` | driver `data/fits/campaign-6h.sh` (from the ablation worktree; same resume rules as the first campaign) | running since 18 Oct 12:41 |
+| `data/fits/sweep-6h-k256-pool10k` | 6-hour campaign at C = 256: fits and 28 MILPs only | driver `data/fits/campaign-6h.sh` | stopped 18 Oct (median MILP 269 s) |
+| `data/fits/sweep-6h-k128-pool10k` | **canonical Case A campaign**: 6-hour TPM, C = 128, 30 trials x {50..2000} days, 540 TPM MILPs (`milp-eps*.json`); SAA MILP (`saa-eps*.json`: 30 trials up to 500 days, 10 at 1,000, 5 at 2,000 at eps 0.05; 395 solves); TPM re-solved with cuts (`milpcuts-eps*.json`); `evaluation.csv` | `campaign-6h.sh` (TPM), `campaign-saa-milp.sh` then `campaign-saa-milp-resume.sh` (SAA, cores 50-69), `data/experiments/milp_cuts/campaign_c128.py` (cuts) | done 21 Oct 04:10 (cuts re-solve 21 Oct) |
+| `data/fits/explore-capacity` | capacity screen (C = 128 / 256 / 512 / 1,024, mae selection; 2,000 days x 3 trials and 10,000 days x 1) and selection screen (log, boundary at C = 128; 500 / 2,000 days x 3); `scores.csv` | `run.sh` / `run.py` (GPU watchdog), from the since-removed capacity worktree | done 20 Oct 23:08 |
+| `data/fits/sweep-6h-c512-pool10k` | 6-hour campaign fits at C = 512 (180) and a few 100-day MILPs with cuts | `campaign-c512.sh` (fits), `campaign-c512-milp.sh` (MILPs, stopped: 140-600 s per MILP on small-data fits) | fits done 21 Oct 09:39; MILPs stopped |
+| `data/fits/sweep-6h-c512-2000days` | link to the C = 512 2,000-day fits: 90 MILPs with cuts, evaluated with the SAA results (copied from the canonical campaign, same days) | `campaign-c512-2000.sh` from the milp-cuts worktree | running since 21 Oct 11:2x |
+| `data/experiments/encoding` | encoding error study: risks of every design under exact / max / 3-17-point encodings; MILP subset per encoding | `python -m tpm_for_investment_planning.encoding table|milps` | done 20 Oct |
+| `data/experiments/milp_cuts` | TPM MILP with and without group cuts at C = 128 / 256 / 512 (4 fits x 3 eps each) | `run.py` from the milp-cuts worktree | done 21 Oct |
+| `data/experiments/pruning` | component pruning test on the C = 512 / 1,024 fits: `pruning.csv` | `prune.py` | done 21 Oct |
+| `data/experiments/saa_probe` | SAA MILP timing probe, 50-1,000 days | `case-a saa-batch` | done 20 Oct |
 | `data/archive-pre-residual-days/`, `data/archive-grid-150/` | earlier instances (smooth load; 150 designs) | | archive |
+
+Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers are kept as records in
+`data/notebook_generators/`.
 
 ### Case B (Garver G1, real-load model, tau = 1%)
 
@@ -86,15 +108,35 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/case_b/tpm-explore/K128-*-{daily,6h,6h-bus}` | TPM uncertainty resolutions, 500 and 2,000 days, trial 0, with their MILPs | `probe/tpm_explore6h.py`, then `case-b milp-batch` | done 19 Oct |
 | `data/case_b/campaign` | TPM (6h system, K = 128) vs plain SAA (1 h, 9 threads) on shared days: K in {10..1000} x 30 trials x 3 eps (SAA at K >= 200: 5 trials, eps 0.05); `evaluation.csv` | drivers `data/case_b/campaign.sh` (TPM; its SAA start failed on a log name) and `campaign-saa.sh` (SAA, cores 50-69) | done 19 Oct 23:28 |
 | `data/case_b/probe/` | calibration probes, firm re-tuning, SAA scaling probe | scripts in that folder | done |
+| `data/case_b/ac/calibration.csv` | G1-AC calibration: AC vs DC shed ratio of 8 plans on 200 days (load seed 0) | `calibration.py`; capacitor and retry probes `alpha_scan.py`, `retry_probe.py`, `retry_agree.py` | done 20 Oct |
+| `data/case_b/ac/plans/` | G1-AC main run: AC failure-day rate of the 28 distinct plans returned by the DC campaign (first 5 plans 2,000 days, next 3 1,000 days, rare plans 200 days; nested days, load seed 0) | `evaluate_plans.py` from the main checkout (`study/g1-ac-probe`), cores 10-19; resumable per plan | running since 21 Oct 08:0x |
 
 ## Worktrees and branches
 
 | Folder | Branch | Purpose | When to remove |
 |---|---|---|---|
-| `tpm_for_investment_planning` | `main` (or a short-lived branch) | main checkout; Case A runs launch from here | never |
+| `tpm_for_investment_planning` | `study/g1-ac-probe` (back to `main` after the AC run) | main checkout; the G1-AC run launches from here | never |
+| `tpm_for_investment_planning-milp-cuts` | `study/milp-cuts` | group-cut callback, `milp-batch --cuts`; the C = 512 run at 2,000 days | after its PR merges and its runs end |
+| `tpm_for_investment_planning-notes` | `notes/status-21oct` | this notes update | after its PR merges |
 
-No other worktrees: `-ablation` and `-caseb-tpm` were removed on 20 Oct after their PRs (#21, #23) merged.
+Removed on 21 Oct: `-case-a-saa-milp` (PR #28 merged) and `-case-a-capacity`; the latter's branch `study/case-a-capacity`
+(selection rules) is kept and will be folded into the milp-cuts PR.
 
-To remove a worktree: unlink its `data` symlink, `git -C <folder> submodule deinit -f --all`,
-`git worktree remove --force <folder>`, then `git submodule init oel` in the main checkout (worktrees share the git
-config, so the deinit also unregisters `oel` there). Delete merged local branches with `git branch -d`.
+To remove a worktree whose `data` and `oel` are symlinks (as set up above): unlink both, then
+`git worktree remove --force <folder>`. If `oel` was checked out as a real submodule, run
+`git -C <folder> submodule deinit -f --all` first and `git submodule init oel` in the main checkout afterwards
+(worktrees share the git config, so the deinit also unregisters `oel` there). Delete merged local branches with
+`git branch -d`.
+
+## Incident log
+
+- **20 Oct, branch switched under running jobs.** The main checkout was switched to another branch while the Case A
+  SAA campaign and the capacity screen ran from it.
+  - The SAA stages at 1,000 / 2,000 days failed ("invalid choice: 'saa-batch'"), and the capacity screen failed
+    (`fit_run` got an unknown `selection`).
+  - The final evaluation ran on the wrong code (counting SAA).
+  - Resumed from dedicated worktrees (`campaign-saa-milp-resume.sh`, `explore-capacity/run.sh`), about 3 hours of
+    solves lost.
+  - Rule since: long runs from a dedicated worktree (conventions above).
+- **20-21 Oct, `pkill -f` matched the calling shell twice.** It killed the shell, leaving orphaned pool workers.
+  These were cleaned up by process id. Rule since: stop by process id.
