@@ -27,7 +27,7 @@ from tpm.categorical_gurobi import (
     evaluate_categorical_log_ratio,
 )
 
-from ..encoding import attach_max_only
+from ..encoding import attach_max_only, group_cut_callback
 from .model import conditional_risk, model_config
 from .study import BATTERY_UNIT, PANEL_UNIT
 
@@ -65,9 +65,11 @@ def log_ratio_records(model, eps: float | None, points: int = 9):
     )
 
 
-def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9) -> dict:
+def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
+          cuts: bool = False) -> dict:
     """Solve the MILP and compare it with enumerating the model's exact and PWL risks. ``encoding``: "pwl" (sp-tpm,
-    ``points`` per curve) or "max" (max approximation, the original paper's SPN-Max)."""
+    ``points`` per curve) or "max" (max approximation, the original paper's SPN-Max). ``cuts``: add the categorical
+    group no-good cuts (``encoding.group_cut_callback``)."""
     import gurobipy as gp
 
     model, batteries, solars, (battery_cost, solar_cost) = load_fit(fit_dir)
@@ -96,7 +98,13 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
         + gp.quicksum(c * z for c, z in zip(solar_cost, selectors[1])),
         gp.GRB.MINIMIZE,
     )
-    milp.optimize()
+    cut_stats = None
+    if cuts:
+        callback, cut_stats = group_cut_callback(selectors, log_ratio_records(model, None, points), eps)
+        milp.Params.PreCrush = 1
+        milp.optimize(callback)
+    else:
+        milp.optimize()
 
     exact = conditional_risk(model, (len(batteries), len(solars)))
     grid = np.array([(b, s) for b in range(len(batteries)) for s in range(len(solars))])
@@ -108,6 +116,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
         eps=eps,
         encoding=encoding,
         points=points,
+        cuts=cut_stats,
         status=milp.Status,
         solve_seconds=milp.Runtime,
         compile_seconds=compile_seconds,
@@ -125,13 +134,13 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     return result
 
 
-def _solve_and_save(fit_dir: str, eps: float, threads: int, solver=solve) -> str:
-    result = solver(fit_dir, eps, threads=threads)
+def _solve_and_save(fit_dir: str, eps: float, threads: int, solver=solve, cuts: bool = False) -> str:
+    result = solver(fit_dir, eps, threads=threads, **(dict(cuts=True) if cuts else {}))
     (Path(fit_dir) / f"milp-eps{eps:g}.json").write_text(json.dumps(result, indent=1))
     return f"{fit_dir} eps={eps:g} status={result['status']} {result['solve_seconds']:.0f}s"
 
 
-def solve_pending(sweep_dir, epsilons, *, workers: int = 3, threads: int = 3, solver=solve) -> None:
+def solve_pending(sweep_dir, epsilons, *, workers: int = 3, threads: int = 3, solver=solve, cuts: bool = False) -> None:
     """Solve every (fit, eps) MILP of a sweep without a result yet, ``workers`` at a time (``solver``: a module-level
     solve(fit_dir, eps, threads=...) -> dict, e.g. Case B's)."""
     import multiprocessing
@@ -145,6 +154,6 @@ def solve_pending(sweep_dir, epsilons, *, workers: int = 3, threads: int = 3, so
     ]
     print(f"{len(tasks)} MILPs to solve", flush=True)
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-        for done in as_completed([pool.submit(_solve_and_save, f, e, threads, solver) for f, e in tasks]):
+        for done in as_completed([pool.submit(_solve_and_save, f, e, threads, solver, cuts) for f, e in tasks]):
             print(done.result(), flush=True)
 

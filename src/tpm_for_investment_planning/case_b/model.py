@@ -21,7 +21,7 @@ import pandas as pd
 import torch
 from tpm import CategoricalMixtureConfig, build_categorical_mixture, categorical_mixture_step, initialize_categorical_mixture
 
-from ..case_a.model import TRAINING, cosine_learning_rate
+from ..case_a.model import TRAINING, cosine_learning_rate, selection_error
 from . import demand, garver, inputs, wind
 
 CORRIDORS = tuple(garver.CANDIDATES)  # decision columns 0..4: circuits added per corridor
@@ -32,8 +32,6 @@ LOAD_BUSES = 5
 # Optional derived decision column: circuits out of bus 6 (n_46 + n_26 + n_56), the main physical driver.
 BUS6 = tuple(c for c in CORRIDORS if c.endswith("-6"))
 BUS6_LEVELS = sum(garver.CANDIDATES[c] for c in BUS6) + 1
-LOG_FLOOR = 1e-3  # risks below this count as equal in the log-scale selection metric
-BOUNDARY = (0.005, 0.15)  # validation risk range kept by the boundary selection metric
 
 
 @lru_cache(maxsize=1)
@@ -147,14 +145,6 @@ def conditional_risk(model) -> np.ndarray:
         panel[:, FAILURE] = 1.0
         risk = (model.log_prob(panel, observed=(*decisions, FAILURE)) - denominator).exp()
     return risk.cpu().numpy()
-
-
-def selection_error(risk: np.ndarray, validation_risk: np.ndarray, metric: str) -> float:
-    """mae: mean |error| over all plans; log: mean |log error| with LOG_FLOOR; boundary: mae over plans near eps."""
-    if metric == "log":
-        return float(np.abs(np.log(np.maximum(risk, LOG_FLOOR)) - np.log(np.maximum(validation_risk, LOG_FLOOR))).mean())
-    keep = (validation_risk >= BOUNDARY[0]) & (validation_risk <= BOUNDARY[1]) if metric == "boundary" else slice(None)
-    return float(np.abs(risk - validation_risk)[keep].mean())
 
 
 def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, policy=TRAINING,

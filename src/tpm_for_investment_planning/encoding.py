@@ -146,3 +146,39 @@ if __name__ == "__main__":
         risk_table(args.case, args.sweep_dir, args.output_csv)
     else:
         solve_batch(args.case, args.sweep_dir, args.output_dir, args.days, args.trials, args.eps, workers=args.workers, threads=args.threads)
+
+
+def group_cut_callback(selectors, oracle_records, eps: float):
+    """Gurobi callback adding sp-tpm's categorical group no-good cuts (the follow-up ICLR paper's callback cuts).
+
+    At each solved node relaxation the decision selectors are rounded (argmax per decision) to a candidate order; if the
+    compiled PWL risk of that order exceeds eps, ``CategoricalGroupSeparator`` certifies a Cartesian group of
+    categories around it that all exceed eps, and the cut  sum_i sum_{q in G_i} z_iq <= n - 1  excludes that group.
+    The cuts never remove a design the encoded constraint accepts, so they only speed up search (user cuts, which need
+    ``Params.PreCrush = 1``). ``oracle_records``: compiled records with the same curve points and no log limit."""
+    import math
+
+    import gurobipy as gp
+    from tpm.categorical_gurobi import CategoricalGroupSeparator
+
+    separator = CategoricalGroupSeparator(
+        lambda orders: evaluate_categorical_log_ratio(oracle_records, orders), [list(range(len(z))) for z in selectors],
+        lambda orders: np.ones(len(orders), dtype=bool), math.log(eps))
+    stats, seen = dict(candidates=0, cuts=0, excluded_orders=0), set()
+
+    def callback(model, where):
+        if where != gp.GRB.Callback.MIPNODE or model.cbGet(gp.GRB.Callback.MIPNODE_STATUS) != gp.GRB.OPTIMAL:
+            return
+        origin = tuple(int(np.argmax(model.cbGetNodeRel(z))) for z in selectors)
+        if origin in seen:
+            return
+        seen.add(origin)
+        stats["candidates"] += 1
+        certificate = separator.certify(origin)
+        if certificate is None:
+            return
+        model.cbCut(gp.quicksum(z[q] for z, group in zip(selectors, certificate["groups"]) for q in group) <= len(selectors) - 1)
+        stats["cuts"] += 1
+        stats["excluded_orders"] += certificate["cartesian_size"]
+
+    return callback, stats

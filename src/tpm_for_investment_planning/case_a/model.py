@@ -151,6 +151,18 @@ def conditional_risk(model, shape: tuple[int, int]) -> np.ndarray:
     return risk.cpu().numpy().reshape(shape)
 
 
+LOG_FLOOR = 1e-3  # risks below this count as equal in the log-scale selection metric
+BOUNDARY = (0.005, 0.15)  # validation risk range kept by the boundary selection metric
+
+
+def selection_error(risk: np.ndarray, validation_risk: np.ndarray, metric: str) -> float:
+    """mae: mean |error| over all designs; log: mean |log error| with LOG_FLOOR; boundary: mae over designs near eps."""
+    if metric == "log":
+        return float(np.abs(np.log(np.maximum(risk, LOG_FLOOR)) - np.log(np.maximum(validation_risk, LOG_FLOOR))).mean())
+    keep = (validation_risk >= BOUNDARY[0]) & (validation_risk <= BOUNDARY[1]) if metric == "boundary" else slice(None)
+    return float(np.abs(risk - validation_risk)[keep].mean())
+
+
 def cosine_learning_rate(update: int, policy: dict) -> float:
     span = policy["learning_rate"] - policy["learning_rate_floor"]
     return policy["learning_rate_floor"] + 0.5 * span * (
@@ -158,8 +170,9 @@ def cosine_learning_rate(update: int, policy: dict) -> float:
     )
 
 
-def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", floor_scale=1.0):
-    """Joint-MLE fit; keeps the checkpoint with the lowest validation risk MAE (earliest on ties)."""
+def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", floor_scale=1.0, selection="mae"):
+    """Joint-MLE fit; keeps the checkpoint with the lowest validation ``selection`` error (``selection_error``; earliest
+    on ties). ``validation_mae`` is recorded in every case."""
     torch.manual_seed(policy["seed"])
     model = build_categorical_mixture(model_config(components, shape, uncertainty, floor_scale), device=rows.device)
     initialize_categorical_mixture(
@@ -173,9 +186,10 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertaint
 
     def validate(update):
         nonlocal best, best_state
-        mae = float(np.abs(conditional_risk(model, shape) - validation_risk).mean())
-        history.append(dict(update=update, validation_mae=mae))
-        if best is None or mae < best["validation_mae"]:
+        risk = conditional_risk(model, shape)
+        history.append(dict(update=update, validation_mae=float(np.abs(risk - validation_risk).mean()),
+                             validation_error=selection_error(risk, validation_risk, selection)))
+        if best is None or history[-1]["validation_error"] < best["validation_error"]:
             best = history[-1]
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
 
@@ -199,7 +213,7 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertaint
 
 
 def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128, uncertainty: str = "daily",
-            policy=TRAINING, floor_scale: float = 1.0) -> None:
+            policy=TRAINING, floor_scale: float = 1.0, selection: str = "mae") -> None:
     """Fit on DAYS days of a training pool (trial 0: first days; t > 0: seeded draw), select on a validation pool.
 
     Writes risk.csv (per-configuration P(y=1 | x)), fit.json (selected checkpoint,
@@ -214,7 +228,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     started = time.perf_counter()
     model, best, history = fit(
         rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape, uncertainty=uncertainty,
-        policy=policy, floor_scale=floor_scale,
+        policy=policy, floor_scale=floor_scale, selection=selection,
     )
     seconds = time.perf_counter() - started
 
@@ -228,7 +242,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     (out / "fit.json").write_text(
         json.dumps(
             dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
-                 components=components, uncertainty=uncertainty, floor_scale=floor_scale,
+                 components=components, uncertainty=uncertainty, floor_scale=floor_scale, selection=selection,
                  learning_rate=policy["learning_rate"], device=device, fit_seconds=seconds, selected=best, history=history),
             indent=1,
         )
