@@ -461,6 +461,23 @@ days under AC, against 4% in DC.
 - About 1.5 s per hourly OPF on 10 cores.
 - Next: score every DC decision of the campaign for AC safety (notebook).
 
+### Canonical G1-AC campaign (defined 21 Oct 2026)
+
+**Claim tested:** the TPM learns AC failure behaviour from simulator labels, with an unchanged MILP, where SAA cannot
+embed AC physics (that would be a non-convex MINLP with one network copy per day).
+
+**Design** (`data/case_b/ac/full_campaign.py`, driver `full_campaign.sh`):
+- **TPM-AC:** AC failure labels for all 96 plans on the first 1,000 training days (load seed 10). These are exactly the
+  DC campaign's trial-0 days, so TPM-AC, TPM-DC and SAA-DC are paired on identical days and plan coverage.
+  - fits at K in {10, 20, 50, 100, 200, 500, 1000}, checkpoint chosen on 100 AC validation days (load seed 20);
+  - MILPs with group cuts at eps 0.01 / 0.05 / 0.10.
+- **Baselines:** TPM-DC and SAA-DC trial 0 from the DC campaign, scored under AC.
+- **Truth:** AC failure-day rate of all 96 plans on 200 reference days (load seed 0). This locates the AC optimum per
+  eps; plans near the eps boundaries get extended later.
+- **Limitation:** one trial per size (trial 0).
+- **Supporting:** the earlier TPM-AC run with 8 sampled plans per day (`data/case_b/ac/tpm/`) shows what sampled
+  coverage buys, the G2-style regime.
+
 ## Open items and next steps
 
 1. **G1-AC:** finish the plan evaluation and its notebook; an AC-trained TPM only if time allows.
