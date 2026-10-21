@@ -420,9 +420,51 @@ Results notebook: `notebooks/case_b_results.ipynb`. Data: `data/case_b/campaign/
 Three plans tie at cost 80 for eps = 0.10, and three at cost 110 for eps = 0.01. Both methods pick among ties
 arbitrarily.
 
+## G1-AC: AC power flow (20-21 Oct 2026)
+
+**Question:** are the plans the DC methods return (TPM-DC, SAA-DC) safe when the network is AC? The TPM only needs
+failure labels, so AC non-linearities could later be learned by an AC-trained TPM. A full AC reference and AC training
+are out of budget, so this stage scores the DC campaign's plans under AC.
+
+**Instance** (`case_b/acopf.py`, PYPOWER AC OPF): our G1 (Romero topology, reactances, ratings, candidates; bus 6 =
+300 MW firm + 400 MW wind; the TSO-zone loads), plus the AC parameters Garver lacks. These follow the AC Garver variant
+of Marecek, Mevissen and Villumsen (PSCC 2016), as in the colleague's notebooks (`notebooks/Garver6/`):
+- resistance = 0.1 x reactance on every circuit (true of every line in their table);
+- reactive load = 0.2 x active load;
+- voltages 0.95-1.05 pu;
+- generator reactive range up to 0.3 x active capacity, absorbing up to 10 MVAr; wind gives no reactive power.
+
+Load is shed only as a last resort: dispatchable loads at 10^4 per MWh.
+
+**Calibration (20 Oct):**
+- **Without reactive support, almost every day fails under AC.** The long, high-reactance lines plus 150 MVAr of
+  reactive load exceed the generators' reactive limits. Example: at 70% load with 200 MW of wind, the eps 0.05 DC
+  optimum sheds 51 MW, where DC sheds nothing.
+- **Fixed capacitors don't work.** Fixed capacitors of alpha x the peak reactive load clear ordinary hours from
+  alpha = 1. But at light load (the lightest hour is 27% of design peak) they push voltages above 1.05 and the OPF does
+  not converge.
+- **Chosen: switched capacitor banks at every load bus** (reactive-only devices, 0 to 1 x the bus's peak reactive load).
+  All test hours converge from 27% load to design peak. Shedding remains only on heavy, low-wind hours, and AC stays
+  stricter than DC.
+
+**Solver retries:** 9% of hours did not converge with PIPS defaults, due to poor scaling (shedding costs 10^4 x
+generation). Retries with relaxed tolerances (1e-5, 500 iterations), then PIPS step control, solved all 46 failing
+hours of the weakest plan. They give identical shedding on 109 hours where both settings converge. Hours that still
+fail are recorded as unresolved, not hidden.
+
+**Calibration check** (8 plans x 200 days, `data/case_b/ac/calibration.csv`, before the retries): AC raises the
+failure-day rate 1.3-2x and keeps the order of plans. The eps 0.05 DC optimum (2 x 2-6 + 3-5) fails on about 8% of
+days under AC, against 4% in DC.
+
+**Main run** (`data/case_b/ac/plans/`): AC failure-day rate of the 28 distinct plans the DC campaign returned.
+- Days: the first 5 plans by frequency 2,000 days, the next 3 1,000, the rare plans 200 (nested days, load seed 0).
+- About 1.5 s per hourly OPF on 10 cores.
+- Next: score every DC decision of the campaign for AC safety (notebook).
+
 ## Open items and next steps
 
-1. **Strengthened SAA:** test one variant (tighter big-M, valid inequalities or decomposition) or state the limitation.
+1. **G1-AC:** finish the plan evaluation and its notebook; an AC-trained TPM only if time allows.
+2. **Strengthened SAA:** test one variant (tighter big-M, valid inequalities or decomposition) or state the limitation.
 2. **SAA coverage:** more trials or eps values at K >= 200 if reviewers ask, at up to 1 h each.
 3. **eps = 0.01 conservatism:** shared with Case A. The untested remedy is selecting the checkpoint by log-scale
    risk error.
