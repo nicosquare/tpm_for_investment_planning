@@ -1,4 +1,6 @@
-"""Score a sweep against the frozen reference: TPM (via its MILP) and SAA on the same days.
+"""Score a sweep against the frozen reference: TPM (via its MILP, milp-eps*.json) and SAA (via its MILP with the
+controller in the constraints, saa-eps*.json) on the same days. The exact SAA solution by enumeration is kept only as
+a check column (``saa_exact_cost``).
 
 One row per (days, trial, eps, method) with the chosen design, its reference
 risk, whether it truly meets eps, and its cost gap to the reference optimum
@@ -29,18 +31,25 @@ def evaluate(sweep_dir, train_dir, reference_csv, epsilons) -> pd.DataFrame:
         days, trial = meta["days"], meta["trial"]
         risk = pd.read_csv(folder / "risk.csv").set_index(KEY).join(reference)
         error = (risk.tpm_p - risk.p).abs()
-        decisions = {"saa": {eps: events.decide(training_days(train_dir, days, trial), eps) for eps in epsilons}}
-        decisions["tpm"] = {}
+        sample = training_days(train_dir, days, trial)
+        decisions, solved = {"tpm": {}, "saa": {}}, {"tpm": {}, "saa": {}}
         for eps in epsilons:
-            path = folder / f"milp-eps{eps:g}.json"
-            if path.exists():
-                result = json.loads(path.read_text())
-                decisions["tpm"][eps] = result.get("milp")
+            for method, name in (("tpm", "milp"), ("saa", "saa")):
+                path = folder / f"{name}-eps{eps:g}.json"
+                if path.exists():
+                    result = json.loads(path.read_text())
+                    solved[method][eps] = result
+                    decisions[method][eps] = result.get("milp") if method == "tpm" else (result if "cost" in result else None)
         for method, chosen in decisions.items():
             for eps, choice in chosen.items():
                 row = dict(days=days, trial=trial, eps=eps, method=method, ref_mae=error.mean() if method == "tpm" else None,
                            false_safe=int(((risk.tpm_p <= eps) & (risk.p > eps)).sum()) if method == "tpm" else None,
                            false_infeasible=int(((risk.tpm_p > eps) & (risk.p <= eps)).sum()) if method == "tpm" else None)
+                result = solved[method][eps]
+                row.update(milp_status=result["status"], solve_seconds=result["solve_seconds"], mip_gap=result.get("gap"))
+                if method == "saa":  # check: the SAA MILP against the exact SAA solution by enumeration on the same days
+                    exact = events.decide(sample, eps)
+                    row["saa_exact_cost"] = None if exact is None else exact["cost"]
                 if choice is None:
                     row.update(status="no feasible design")
                 else:
