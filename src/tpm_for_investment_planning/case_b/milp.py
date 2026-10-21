@@ -19,7 +19,7 @@ from tpm import build_categorical_mixture
 from tpm.categorical_gurobi import attach_categorical_log_ratio, evaluate_categorical_log_ratio
 
 from ..case_a.milp import log_ratio_records
-from ..encoding import attach_max_only
+from ..encoding import attach_max_only, group_cut_callback
 from . import garver
 from .model import CORRIDORS, conditional_risk, model_config
 
@@ -34,9 +34,11 @@ def load_fit(fit_dir):
     return model
 
 
-def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9) -> dict:
+def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
+          cuts: bool = False) -> dict:
     """Solve the MILP and compare it with enumerating the model's exact and PWL risks over all plans. ``encoding``:
-    "pwl" (sp-tpm, ``points`` per curve) or "max" (max approximation, SPN-Max)."""
+    "pwl" (sp-tpm, ``points`` per curve) or "max" (max approximation, SPN-Max). ``cuts``: add the categorical group
+    no-good cuts (``encoding.group_cut_callback``)."""
     import gurobipy as gp
 
     model = load_fit(fit_dir)
@@ -57,7 +59,13 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
         attach_categorical_log_ratio(milp, decisions, selectors, records)
     milp.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * k * z for c, zs in zip(CORRIDORS, selectors)
                                   for k, z in zip(levels[c], zs)), gp.GRB.MINIMIZE)
-    milp.optimize()
+    cut_stats = None
+    if cuts:
+        callback, cut_stats = group_cut_callback(selectors, log_ratio_records(model, None, points), eps)
+        milp.Params.PreCrush = 1
+        milp.optimize(callback)
+    else:
+        milp.optimize()
 
     plans = garver.configurations()
     exact = conditional_risk(model)
@@ -67,7 +75,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     best = int(np.where(exact <= eps, cost, np.inf).argmin())
 
     result = dict(
-        eps=eps, encoding=encoding, points=points, status=milp.Status, solve_seconds=milp.Runtime, compile_seconds=compile_seconds,
+        eps=eps, encoding=encoding, points=points, cuts=cut_stats, status=milp.Status, solve_seconds=milp.Runtime, compile_seconds=compile_seconds,
         gap=milp.MIPGap if milp.SolCount else None,
         size=dict(variables=milp.NumVars, binaries=milp.NumBinVars, constraints=milp.NumConstrs, sos=milp.NumSOS),
         enumerated=dict(plan=plans[best], cost=float(cost[best]), exact_p=float(exact[best])) if exact[best] <= eps else None,

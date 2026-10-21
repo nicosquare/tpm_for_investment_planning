@@ -24,6 +24,7 @@ def main(argv=None) -> None:
     batch.add_argument("--eps", type=lambda t: [float(v) for v in t.split(",")], default=[0.01, 0.05, 0.10])
     batch.add_argument("--workers", type=int, default=3)
     batch.add_argument("--threads", type=int, default=3)
+    batch.add_argument("--cuts", action="store_true", help="add the categorical group no-good cuts (callback)")
     shard = lambda t: tuple(int(v) for v in t.split("/"))
     fits = stages.add_parser("fit-batch", help="TPM fits for every (days, trial) of a campaign folder")
     fits.add_argument("train_dir"); fits.add_argument("val_dir"); fits.add_argument("output_dir")
@@ -55,7 +56,7 @@ def main(argv=None) -> None:
         from ..case_a.milp import solve_pending
         from .milp import solve
 
-        return solve_pending(args.sweep_dir, args.eps, workers=args.workers, threads=args.threads, solver=solve)
+        return solve_pending(args.sweep_dir, args.eps, workers=args.workers, threads=args.threads, solver=solve, cuts=args.cuts)
 
     from .study import run_study, summarize  # lazy: PyPSA and pandas imports are slow
 
