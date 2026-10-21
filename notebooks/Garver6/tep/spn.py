@@ -1,11 +1,11 @@
 """A sum-product network (SPN) from scratch: node classes, exact evaluation, and a small LearnSPN structure learner.
 
     from tep import spn
-    model = spn.fit(train_df)                       # LearnSPN on the columns x26, x36, x46, demand_mult, solar_mw, wind_mw, y
-    spn.conditional(model)                          # P(adequate | plan) for the 8 plans, eq. (9) of [CTN+26]
-    spn.fit(ac_df)                                  # any dataset with columns x..., uncertain quantities, y (see Layout)
-    spn.stats(model); spn.describe(model)           # size and the top of the circuit
-    spn.toy()                                       # the two-variable worked example
+    model = spn.fit(df)                             # columns x... (plan bits), uncertain quantities, y (see Layout)
+    spn.conditional(model)                          # P(adequate | plan) for every plan, eq. (9) of [CTN+26]
+    spn.conditional_on_hours(model, "101", hours)   # P(adequate | plan, hour) for every row of hours
+    spn.stats(model)                                # size of the circuit
+    spn.plan(model, eps=0.10, method="piecewise")   # min investment s.t. P(adequate | plan) >= 1 - eps, SPN inside a MILP
 
 An SPN is a circuit of three kinds of nodes that together define a probability density over several variables:
   - a leaf is a distribution of ONE variable (Bernoulli for a 0/1 variable, histogram for a continuous one);
@@ -14,15 +14,31 @@ An SPN is a circuit of three kinds of nodes that together define a probability d
 To marginalise a variable (integrate it out) every leaf of that variable is set to 1 and the circuit is evaluated once;
 a conditional probability is the ratio of two such evaluations. That is what makes SPNs "tractable".
 All evaluation is done in log space to avoid underflow.
+
+The planning MILP (the encodings SPN-Max and SPN-Piecewise of [CTN+26]): the decision bits x are MILP variables; for
+every node of the circuit a continuous variable o_n stands for its log-output under the evidence (x chosen by the
+optimiser, y = 1, hours marginalised). Leaves on decision bits are linear in x, product nodes are sums, and sum nodes
+(a log of a sum of exponentials) are the one non-linear piece:
+  - SPN-Max replaces log sum_a exp(z_a) by max_a z_a with one binary per child (eq. 18-20), a LOWER bound off by at
+    most log(number of children);
+  - SPN-Piecewise keeps the max and adds the correction log sum_a exp(z_a - max) with piecewise-linear exp and log.
+The chance constraint is then one row: o_root >= log(1 - eps) + log p_X(x).
+Sub-circuits that do not involve x are evaluated exactly and inserted as constants ("constant folding").
 """
 from __future__ import annotations
 
 import itertools
+import time
+from types import SimpleNamespace
 
+import gurobipy as gp
 import numpy as np
 import pandas as pd
+import scipy.sparse as sps
+from gurobipy import GRB
 
 from . import paper2_mmv16 as paper
+from . import solver
 
 class Layout:
     """Which column of the data matrix is what: the decision bits x (one per candidate line), the uncertain quantities
@@ -73,20 +89,6 @@ def _corridor_of(col: str) -> str:
     """'x26' -> '2-6', 'x46b' -> '4-6' (a second circuit of the same corridor)."""
     digits = [c for c in col[1:] if c.isdigit()]
     return f"{digits[0]}-{digits[1]}"
-
-
-# The layout of the tep.scenarios datasets of the unified notebook (three candidates, demand + solar + wind)
-COLUMNS = ["x26", "x36", "x46", "demand_mult", "solar_mw", "wind_mw", "y"]
-DEFAULT = Layout(COLUMNS, ["x26", "x36", "x46"], "y", {"demand_mult": (0.7, 1.6), "solar_mw": (0.0, 150.0), "wind_mw": (0.0, 250.0)},
-                 candidates=paper.CANDIDATES)
-VX, VXI, VY = DEFAULT.vx, DEFAULT.vxi, DEFAULT.vy
-IS_BINARY, RANGES = DEFAULT.is_binary, DEFAULT.ranges
-MARG_XI, MARG_XI_Y, X_QUERY = DEFAULT.marg_xi, DEFAULT.marg_xi_y, DEFAULT.x_query
-
-
-def layout_of(model) -> Layout:
-    """The layout a model was trained with (models built by hand, e.g. toy(), have none and get the default)."""
-    return getattr(model, "layout", DEFAULT)
 
 
 class Node:
@@ -185,24 +187,6 @@ def stats(root) -> dict:
                 depth=depth(root))
 
 
-def describe(node, names=None, depth=0, max_depth=2):
-    """Print the top of the circuit, indented."""
-    names = layout_of(node).columns if names is None else names
-    pad = "  " * depth
-    scope = ",".join(names[v] for v in node.scope)
-    if isinstance(node, Leaf):
-        kind = f"Bernoulli p1={node.p1:.3f}" if isinstance(node, Bernoulli) else f"Histogram({len(node.dens)} bins)"
-        print(f"{pad}leaf [{scope}] {kind}")
-        return
-    kind = "PRODUCT" if isinstance(node, Product) else "SUM w=" + "/".join(f"{w:.2f}" for w in node.weights)
-    print(f"{pad}{kind} [{scope}]")
-    if depth < max_depth:
-        for c in node.children:
-            describe(c, names, depth + 1, max_depth)
-    else:
-        print(f"{pad}  ... {len(nodes_of(node)) - 1} nodes below")
-
-
 # ------------------------------------------------------------------ LearnSPN (Gens & Domingos 2013), minimal version
 def _kmeans2(Z, rng, iters=30):
     c = Z[rng.choice(len(Z), 2, replace=False)].copy()
@@ -289,15 +273,16 @@ class LearnSPN:
         return Sum([self.fit(X[lab == k], scope) for k in range(2)], [(lab == k).mean() for k in range(2)])
 
 
-def fit(df: pd.DataFrame, min_instances: int | None = None, mi_threshold: float = 0.001, seed: int = 0, layout: Layout | None = None):
-    """Train on a dataset. Datasets of the unified notebook (columns x26, x36, x46, demand_mult, solar_mw, wind_mw, y)
-    use the default layout; any other dataset gets its layout read off its columns (or pass one). Default
-    min_instances = N / 16 [notebook choice], which keeps the circuit size roughly constant when the amount of data changes."""
+def fit(df: pd.DataFrame, min_instances: int | None = None, mi_threshold: float = 0.001, seed: int = 0, layout: Layout | None = None,
+        n_bins: int = 10):
+    """Train on a dataset whose layout is read off its columns (or pass one): x... are the plan bits, y the outcome, the
+    rest the uncertain quantities. Default min_instances = N / 16 [notebook choice], which keeps the circuit size roughly constant when the amount of data changes.
+    n_bins is the number of bins of every histogram leaf (continuous variables)."""
     if layout is None:
-        layout = DEFAULT if all(c in df.columns for c in COLUMNS) else Layout.from_frame(df)
+        layout = Layout.from_frame(df)
     X = df[layout.columns].to_numpy(float)
     mi = max(50, len(X) // 16) if min_instances is None else min_instances
-    model = LearnSPN(layout.is_binary, layout.ranges, min_instances=mi, mi_threshold=mi_threshold, seed=seed).fit(X)
+    model = LearnSPN(layout.is_binary, layout.ranges, min_instances=mi, mi_threshold=mi_threshold, n_bins=n_bins, seed=seed).fit(X)
     model.layout = layout
     return model
 
@@ -305,7 +290,7 @@ def fit(df: pd.DataFrame, min_instances: int | None = None, mi_threshold: float 
 def conditional(model, X=None, known_px: float | None = None) -> np.ndarray:
     """P(adequate | plan) by eq. (9): TPM(plan, y = 1) / TPM(plan), for the rows of X (default: every plan). With known_px
     the denominator is the known design density of the plans (1/8 for a uniform design of 8 plans) instead of a second evaluation."""
-    L = layout_of(model)
+    L = model.layout
     X = L.x_query if X is None else X
     num = log_eval(model, X, L.marg_xi)
     den = np.log(known_px) if known_px is not None else log_eval(model, X, L.marg_xi_y)
@@ -315,7 +300,7 @@ def conditional(model, X=None, known_px: float | None = None) -> np.ndarray:
 def conditional_on_hours(model, config: str, hours: pd.DataFrame) -> np.ndarray:
     """P(y = 1 | plan, the hour's uncertain quantities) for every row of `hours` (columns named like the layout's
     uncertain quantities): the SPN with full evidence, divided by the SPN with y marginalised."""
-    L = layout_of(model)
+    L = model.layout
     X = np.zeros((len(hours), len(L.columns)))
     X[:, L.vx] = [int(c) for c in config]
     for i in L.vxi:
@@ -327,16 +312,210 @@ def conditional_on_hours(model, config: str, hours: pd.DataFrame) -> np.ndarray:
     return np.exp(log_eval(model, X, none) - log_eval(model, X, marg_y))
 
 
-def marginal_of_plans(model, X=None) -> np.ndarray:
-    """TPM(plan): the learned marginal probability of each plan (should be close to 1/8 for a uniform design of 8 plans)."""
-    L = layout_of(model)
-    return np.exp(log_eval(model, L.x_query if X is None else X, L.marg_xi_y))
+# ------------------------------------------------------------------ the planning MILP with the SPN inside
+class MB:
+    """A tiny model builder (variables with bounds / cost / integrality, rows lo <= a.x <= hi) that is handed to Gurobi
+    in one go. Keeping the pieces as plain lists makes the SPN encoder easy to read and lets the SPN rows be combined
+    with power-flow rows in one model."""
+
+    def __init__(self):
+        self.names, self.lb, self.ub, self.cost, self.integ = [], [], [], [], []
+        self.rows, self.rlo, self.rhi = [], [], []
+
+    def var(self, name, lo=-np.inf, hi=np.inf, c=0.0, is_int=0):
+        self.names.append(name)
+        self.lb.append(lo)
+        self.ub.append(hi)
+        self.cost.append(c)
+        self.integ.append(is_int)
+        return len(self.names) - 1
+
+    def add(self, coefs, lo, hi):
+        """coefs: {variable index: coefficient}; lo == hi gives an equality."""
+        self.rows.append(dict(coefs))
+        self.rlo.append(lo)
+        self.rhi.append(hi)
+
+    @property
+    def size(self):
+        return dict(variables=len(self.names), binaries=int(sum(self.integ)), rows=len(self.rows))
+
+    def solve(self, time_limit=None):
+        n = len(self.names)
+        lb = np.array([-GRB.INFINITY if v == -np.inf else v for v in self.lb], float)
+        ub = np.array([GRB.INFINITY if v == np.inf else v for v in self.ub], float)
+        vtype = np.where(np.array(self.integ) > 0, GRB.INTEGER, GRB.CONTINUOUS)
+        A = sps.lil_matrix((len(self.rows), n))
+        for r, coefs in enumerate(self.rows):
+            for k, v in coefs.items():
+                A[r, k] += v
+        A = A.tocsr()
+        lo, hi = np.array(self.rlo, float), np.array(self.rhi, float)
+        t0 = time.time()
+        try:
+            m = solver.new_model("spn")
+            x = m.addMVar(n, lb=lb, ub=ub, obj=np.array(self.cost, float), vtype=vtype)
+            eq = lo == hi
+            le = ~eq & np.isfinite(hi)
+            ge = ~eq & np.isfinite(lo)
+            if eq.any():
+                m.addMConstr(A[eq], x, "=", lo[eq])
+            if le.any():
+                m.addMConstr(A[le], x, "<", hi[le])
+            if ge.any():
+                m.addMConstr(A[ge], x, ">", lo[ge])
+            m.Params.DualReductions = 0
+            m.Params.NumericFocus = 3          # piecewise rows have coefficients down to 0.001
+            if time_limit:
+                m.Params.TimeLimit = time_limit
+            m.optimize()
+            if m.Status == GRB.INFEASIBLE and vtype.any():   # cross-check an "infeasible" MIP without presolve
+                m.Params.Presolve = 0
+                m.optimize()
+            status = {GRB.OPTIMAL: "optimal", GRB.INFEASIBLE: "infeasible"}.get(m.Status, f"gurobi status {m.Status}")
+            xv, fun = (x.X, m.ObjVal) if m.SolCount else (None, None)
+        except gp.GurobiError as err:
+            status, xv, fun = f"not solved: {err}", None, None
+        return SimpleNamespace(status=status, x=xv, fun=fun, seconds=time.time() - t0, size=self.size)
 
 
-def toy():
-    """The two-variable worked example: A = a line is built, Y = adequate. Returns the circuit and the three numbers."""
-    model = Sum([Product([Bernoulli(0, 0.9), Bernoulli(1, 0.95)]), Product([Bernoulli(0, 0.2), Bernoulli(1, 0.5)])], [0.6, 0.4])
-    X = np.array([[1.0, 1.0]])
-    joint = float(np.exp(log_eval(model, X, np.array([False, False])))[0])
-    marg_A = float(np.exp(log_eval(model, X, np.array([False, True])))[0])
-    return model, {"SPN(A=1, Y=1)": joint, "SPN(A=1)": marg_A, "P(Y=1 | A=1)": joint / marg_A}
+# ------------------------------------------------------------------ the encoder: the SPN as MILP rows
+def interval_bounds(root, x_vars, evidence, marg):
+    """[lo, hi] of the log-output of every node over all values of the decision bits (for the big-M constants)."""
+    B = {}
+    for n in nodes_of(root):
+        if isinstance(n, Leaf):
+            if marg[n.var]:
+                B[n.id] = (0.0, 0.0)
+            elif n.var in x_vars:
+                vals = [float(n.logp(np.array([v]), False)[0]) for v in (0.0, 1.0)]
+                B[n.id] = (min(vals), max(vals))
+            else:
+                v = float(n.logp(np.array([evidence[n.var]]), False)[0])
+                B[n.id] = (v, v)
+        elif isinstance(n, Product):
+            B[n.id] = (sum(B[c.id][0] for c in n.children), sum(B[c.id][1] for c in n.children))
+        else:
+            z = [(B[c.id][0] + np.log(w), B[c.id][1] + np.log(w)) for c, w in zip(n.children, n.weights)]
+            B[n.id] = (max(l for l, _ in z), max(h for _, h in z) + np.log(len(z)))
+    return B
+
+
+def add_pwl(mb, x_idx, xs, ys, tag):
+    """y = piecewise-linear interpolation of the points (xs, ys) at x, in the convex-combination form with one binary per
+    segment. Returns the index of y."""
+    k = len(xs) - 1
+    lam = [mb.var((tag, "lam", i), 0.0, 1.0) for i in range(k + 1)]
+    seg = [mb.var((tag, "seg", i), 0, 1, is_int=1) for i in range(k)]
+    y = mb.var((tag, "y"), float(min(ys)), float(max(ys)))
+    mb.add({l: 1.0 for l in lam}, 1.0, 1.0)
+    mb.add({**{l: float(v) for l, v in zip(lam, xs)}, x_idx: -1.0}, 0.0, 0.0)
+    mb.add({**{l: float(v) for l, v in zip(lam, ys)}, y: -1.0}, 0.0, 0.0)
+    mb.add({s: 1.0 for s in seg}, 1.0, 1.0)
+    for i in range(k + 1):                                   # lambda_i may be positive only if an adjacent segment is active
+        adj = {}
+        if i > 0:
+            adj[seg[i - 1]] = -1.0
+        if i < k:
+            adj[seg[i]] = -1.0
+        mb.add({lam[i]: 1.0, **adj}, -np.inf, 0.0)
+    return y
+
+
+def encode(mb, root, x_var_index, evidence, marg, method="max", segments=5, eps_floor=1e-3, tag="spn"):
+    """Add to `mb` the variables and rows that compute o_root = log TPM(evidence, x) with the hours marginalised.
+    x_var_index: {SPN column of a decision bit: index of its binary in mb}. Returns (index of o_root, info)."""
+    x_vars = set(x_var_index)
+    B = interval_bounds(root, x_vars, evidence, marg)
+    const, var = {}, {}
+    info = dict(sum_nodes_encoded=0, product_nodes_encoded=0, leaves_encoded=0, constant_nodes=0)
+    X_ev = np.zeros((1, len(marg)))
+    for v, val in evidence.items():
+        X_ev[0, v] = val
+
+    def z_terms(n):
+        out = []
+        for c, w in zip(n.children, n.weights):
+            if c.id in const:
+                out.append(({}, const[c.id] + np.log(w)))
+            else:
+                out.append(({var[c.id]: 1.0}, np.log(w)))
+        return out
+
+    for n in nodes_of(root):
+        if not (set(n.scope) & x_vars):                                    # constant folding
+            const[n.id] = float(log_eval(n, X_ev, marg)[0])
+            info["constant_nodes"] += 1
+            continue
+        lo, hi = B[n.id]
+        o = mb.var((tag, "o", n.id), lo, hi)
+        if isinstance(n, Leaf):                                            # Bernoulli leaf on a decision bit
+            l0, l1 = np.log(1 - n.p1), np.log(n.p1)
+            mb.add({o: 1.0, x_var_index[n.var]: -(l1 - l0)}, l0, l0)
+            info["leaves_encoded"] += 1
+        elif isinstance(n, Product):
+            coefs, rhs = {o: 1.0}, 0.0
+            for c in n.children:
+                if c.id in const:
+                    rhs += const[c.id]
+                else:
+                    coefs[var[c.id]] = coefs.get(var[c.id], 0.0) - 1.0
+            mb.add(coefs, rhs, rhs)
+            info["product_nodes_encoded"] += 1
+        else:
+            zs = z_terms(n)
+            nch = len(zs)
+            zlo = [B[c.id][0] + np.log(w) for c, w in zip(n.children, n.weights)]
+            ms = [mb.var((tag, "m", n.id, a), 0, 1, is_int=1) for a in range(nch)]
+            target = o if method == "max" else mb.var((tag, "mx", n.id), lo, hi)
+            for a, ((coefs, k), m_) in enumerate(zip(zs, ms)):             # eq. (19) with a per-child big-M
+                mb.add({target: 1.0, **{v: -cv for v, cv in coefs.items()}, m_: -(hi - zlo[a])}, -np.inf, k)
+                if method == "piecewise":                                  # target >= z_a too: target = exact max
+                    mb.add({target: 1.0, **{v: -cv for v, cv in coefs.items()}}, k, np.inf)
+            mb.add({m_: 1.0 for m_ in ms}, nch - 1, nch - 1)               # eq. (20)
+            if method == "piecewise":
+                L = np.log(eps_floor)
+                es = []
+                for a, (coefs, k) in enumerate(zs):
+                    dlo = zlo[a] - hi
+                    d = mb.var((tag, "d", n.id, a), dlo, 0.0)              # d_a = z_a - max <= 0
+                    mb.add({d: 1.0, target: 1.0, **{v: -cv for v, cv in coefs.items()}}, k, k)
+                    dc = mb.var((tag, "dc", n.id, a), L, 0.0)              # dc_a = max(d_a, L)
+                    u = mb.var((tag, "u", n.id, a), 0, 1, is_int=1)
+                    mb.add({dc: 1.0, d: -1.0}, 0.0, np.inf)
+                    mb.add({dc: 1.0, d: -1.0, u: -(L - dlo)}, -np.inf, 0.0)
+                    mb.add({dc: 1.0, u: -L}, -np.inf, 0.0)
+                    xs = np.linspace(L, 0.0, segments + 1)
+                    es.append(add_pwl(mb, dc, xs, np.exp(xs), (tag, "exp", n.id, a)))
+                S = mb.var((tag, "S", n.id), 1.0, float(nch))
+                mb.add({S: 1.0, **{e_: -1.0 for e_ in es}}, 0.0, 0.0)      # S = sum_a exp(dc_a), in [1, |ch|]
+                xs = np.linspace(1.0, float(nch), segments + 1)
+                lg = add_pwl(mb, S, xs, np.log(xs), (tag, "log", n.id))
+                mb.add({o: 1.0, target: -1.0, lg: -1.0}, 0.0, 0.0)         # o = max + log S
+            info["sum_nodes_encoded"] += 1
+        var[n.id] = o
+    if root.id in const:
+        return mb.var((tag, "o_root"), const[root.id], const[root.id]), info
+    return var[root.id], info
+
+
+def plan(model, eps: float, method: str = "max", segments: int = 5) -> dict:
+    """Chance-constrained plan: min investment s.t. P(adequate | plan) >= 1 - eps, with the SPN inside the MILP and the
+    known design density p_X = 1 / number of plans as denominator."""
+    L = model.layout
+    n_plans = len(L.configs)
+    mb = MB()
+    xs = [mb.var(("x", j), 0, 1, c=L.costs[c], is_int=1) for j, c in enumerate(L.candidates)]
+    o_num, info = encode(mb, model, dict(zip(L.vx, xs)), {L.vy: 1.0}, L.marg_xi, method=method, segments=segments, tag="num")
+    mb.add({o_num: 1.0}, np.log(1 - eps) + np.log(1 / n_plans), np.inf)
+    r = mb.solve()
+    out = dict(method=method, eps=eps, status=r.status, seconds=r.seconds, **mb.size)
+    if r.x is None:
+        if r.status.startswith("not solved"):
+            print(f"[spn.plan] the MILP ({mb.size['variables']} variables) was not solved: {r.status}")
+        out.update(plan=None, investment=np.nan, objective=np.nan, milp_P=np.nan, spn_P=np.nan)
+        return out
+    cfg = "".join(str(int(round(r.x[v]))) for v in xs)
+    out.update(plan=cfg, investment=L.investment(cfg), objective=r.fun, milp_P=float(np.exp(r.x[o_num]) * n_plans),
+               spn_P=float(conditional(model, L.x_query[[L.configs.index(cfg)]], known_px=1 / n_plans)[0]))
+    return out

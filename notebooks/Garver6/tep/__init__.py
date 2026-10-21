@@ -9,6 +9,6 @@ One file per concern, each short enough to read in one sitting:
     paper2_mmv16.py       the Garver6y data of [MMV16], table by table, with page numbers
     tep_milp.py           expansion planning as a MILP (binary circuits, big-M Ohm's law), branch-and-bound by hand
     scenarios.py          scenarios of demand, solar and wind; the operating problem with shedding; scenario MILPs
-    spn.py                a sum-product network from scratch (nodes, exact evaluation, LearnSPN)
-    spn_milp.py           the SPN inside the planning MILP: SPN-Max and SPN-Piecewise encodings, the chance-constrained plan
+    spn.py                a sum-product network from scratch (nodes, exact evaluation, LearnSPN) and the
+                          chance-constrained plan with the SPN inside a MILP (SPN-Max and SPN-Piecewise encodings)
 """
