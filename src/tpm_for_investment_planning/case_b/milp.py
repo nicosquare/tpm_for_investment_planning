@@ -63,7 +63,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     if cuts:
         callback, cut_stats = group_cut_callback(selectors, log_ratio_records(model, None, points), eps)
         milp.Params.PreCrush = 1
-        milp.Params.FeasibilityTol = 1e-9  # default 1e-6 pruned the optimum in 5 of 630 Case B solves with cuts (22 Oct)
+        milp.Params.Presolve = 0  # with presolve, valid callback cuts made Gurobi miss the optimum in 1-5 of ~600 solves (22 Oct)
         milp.optimize(callback)
     else:
         milp.optimize()
