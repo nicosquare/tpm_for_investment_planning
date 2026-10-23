@@ -64,6 +64,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     cut_stats = None
     if tiebreak:  # every solution within 0.5 of the optimum: the equal-cost plans (costs are whole numbers)
         milp.Params.PoolSearchMode, milp.Params.PoolSolutions, milp.Params.PoolGapAbs = 2, 100, 0.5
+        milp.Params.Presolve = 0  # with presolve, the pool missed a tied plan in 1 of 630 DC solves (23 Oct)
     if cuts:
         callback, cut_stats = group_cut_callback(selectors, log_ratio_records(model, None, points), eps)
         milp.Params.PreCrush = 1
