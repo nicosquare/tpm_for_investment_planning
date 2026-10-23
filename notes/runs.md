@@ -82,12 +82,12 @@ their interpretation belong in `notes/case_a_instance.md` and
 | `data/fits/explore-resolution/<res>` | one-level K = 128 at daily / 6h / 4h / 2h / hourly blocks, with and without a month column, 500 and 2,000 days x 3 trials; daily / 6h / 4h / hourly also at 5,000 days x 3 and 10,000 days x 1 | `run_res.py` (500 / 2,000 days), then `days.sh` through `case-a sweep --uncertainty <res>`; scores in `explore-hourly/scores.csv` and `days_scores.csv` | done 18 Oct |
 | `data/fits/explore-recipe` | training-recipe sweep: 6h / 4h / hourly x K {64, 128, 256} x learning rate {3e-3, 1e-3, 3e-4} x variance floor {x1, x3, x10}, 500 and 2,000 days x 3 trials (486 fits) | `run_recipe.py SHARD 5` (5 queues); scores in `explore-hourly/recipe_scores.csv` | done 17 Oct |
 | `data/fits/sweep-6h-k256-pool10k` | 6-hour campaign at C = 256: fits and 28 MILPs only | driver `data/fits/campaign-6h.sh` | stopped 18 Oct (median MILP 269 s) |
-| `data/fits/sweep-6h-k128-pool10k` | **canonical Case A campaign**: 6-hour TPM, C = 128, 30 trials x {50..2000} days, 540 TPM MILPs (`milp-eps*.json`); SAA MILP (`saa-eps*.json`: 30 trials up to 500 days, 10 at 1,000, 5 at 2,000 at eps 0.05; 395 solves); TPM re-solved with cuts (`milpcuts-eps*.json`); `evaluation.csv` | `campaign-6h.sh` (TPM), `campaign-saa-milp.sh` then `campaign-saa-milp-resume.sh` (SAA, cores 50-69), `data/experiments/milp_cuts/campaign_c128.py` (cuts) | done 21 Oct 04:10 (cuts re-solve 21 Oct) |
+| `data/fits/sweep-6h-k128-pool10k` | **canonical Case A campaign**: 6-hour TPM, C = 128, 30 trials x {50..2000} days, 540 TPM MILPs (`milp-eps*.json`); SAA MILP (`saa-eps*.json`: 30 trials up to 500 days, 10 at 1,000, 5 at 2,000 at eps 0.05; 395 solves); TPM re-solved with cuts (`milpcuts-eps*.json`, Presolve 0, 22 Oct; earlier tolerance runs kept as `milpcuts-tol6-*`, `milpcuts-tol9-*`); `evaluation.csv` | `campaign-6h.sh` (TPM), `campaign-saa-milp.sh` then `campaign-saa-milp-resume.sh` (SAA, cores 50-69), `data/experiments/milp_cuts/campaign_c128.py` (cuts) | done 21 Oct 04:10 (cuts re-solve 21 Oct) |
 | `data/fits/explore-capacity` | capacity screen (C = 128 / 256 / 512 / 1,024, mae selection; 2,000 days x 3 trials and 10,000 days x 1) and selection screen (log, boundary at C = 128; 500 / 2,000 days x 3); `scores.csv` | `run.sh` / `run.py` (GPU watchdog), from the since-removed capacity worktree | done 20 Oct 23:08 |
 | `data/fits/sweep-6h-c512-pool10k` | 6-hour campaign fits at C = 512 (180) and a few 100-day MILPs with cuts | `campaign-c512.sh` (fits), `campaign-c512-milp.sh` (MILPs, stopped: 140-600 s per MILP on small-data fits) | fits done 21 Oct 09:39; MILPs stopped |
 | `data/fits/sweep-6h-c512-2000days` | link to the C = 512 2,000-day fits: 90 MILPs with cuts, evaluated with the SAA results (copied from the canonical campaign, same days) | `campaign-c512-2000.sh` from the milp-cuts worktree | running since 21 Oct 11:2x |
 | `data/experiments/encoding` | encoding error study: risks of every design under exact / max / 3-17-point encodings; MILP subset per encoding | `python -m tpm_for_investment_planning.encoding table|milps` | done 20 Oct |
-| `data/experiments/milp_cuts` | TPM MILP with and without group cuts at C = 128 / 256 / 512 (4 fits x 3 eps each) | `run.py` from the milp-cuts worktree | done 21 Oct |
+| `data/experiments/milp_cuts` | TPM MILP with and without group cuts at C = 128 / 256 / 512 (4 fits x 3 eps each); campaign re-solves with cuts: Case B DC campaign (`milpcuts-eps*.json` next to each fit, 630) and Case A (540), both matching enumeration 100% with Presolve 0 | `run.py`, `campaign_case_b.py`, `campaign_c128.py`, `rerun_nopresolve.sh` from the milp-cuts worktree | done 21-22 Oct |
 | `data/experiments/pruning` | component pruning test on the C = 512 / 1,024 fits: `pruning.csv` | `prune.py` | done 21 Oct |
 | `data/experiments/saa_probe` | SAA MILP timing probe, 50-1,000 days | `case-a saa-batch` | done 20 Oct |
 | `data/archive-pre-residual-days/`, `data/archive-grid-150/` | earlier instances (smooth load; 150 designs) | | archive |
@@ -109,9 +109,11 @@ Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers
 | `data/case_b/campaign` | TPM (6h system, K = 128) vs plain SAA (1 h, 9 threads) on shared days: K in {10..1000} x 30 trials x 3 eps (SAA at K >= 200: 5 trials, eps 0.05); `evaluation.csv` | drivers `data/case_b/campaign.sh` (TPM; its SAA start failed on a log name) and `campaign-saa.sh` (SAA, cores 50-69) | done 19 Oct 23:28 |
 | `data/case_b/probe/` | calibration probes, firm re-tuning, SAA scaling probe | scripts in that folder | done |
 | `data/case_b/ac/calibration.csv` | G1-AC calibration: AC vs DC shed ratio of 8 plans on 200 days (load seed 0) | `calibration.py`; capacitor and retry probes `alpha_scan.py`, `retry_probe.py`, `retry_agree.py` | done 20 Oct |
-| `data/case_b/ac/full/`, `full-campaign/` | **canonical G1-AC campaign**: AC labels of all 96 plans on the DC campaign's trial-0 days (first 1,000 training days, plus 100 validation days), TPM-AC fits and MILPs per size, AC truth of all plans, `full_campaign_scores.csv` | `label_full.py` (3 shards on cores 20-29, 30-39, 60-69; shard 2 paused 17:05-19:45 to relieve the server), driver `full_campaign.sh` (fits on a free GPU, MILPs with cuts from the milp-cuts worktree) | labelling since 21 Oct 15:52; driver since 20:21 |
+| `data/case_b/ac/full/`, `full-campaign/` | **canonical G1-AC campaign**: AC labels of all 96 plans on the first 1,000 training days and 100 validation days; TPM-AC fits, 31 trials x {10..500} days (plus a 1,000-day trial 0), MILPs at 3 eps; `full_campaign_scores.csv` | `label_full.py` (3 shards on cores 20-29, 30-39, 60-69; shard 2 paused 21 Oct 17:05-19:45), drivers `full_campaign.sh` (trial 0) and `full_campaign_trials.sh 30` (3 fits at a time on GPUs picked by `pick_gpu.py`, MILPs with cuts from the milp-cuts worktree, cores 70-79) | labels done 22 Oct 16:41; trials done 18:13 |
+| `data/case_b/ac/eps-sweep/{ac,dc}` | TPM-AC and TPM-DC fits (symlinks) solved at eps 0.02-0.08, 2,196 MILPs with cuts | `eps-sweep/run.sh` (milp-cuts worktree, cores 70-78) | done 22-23 Oct |
+| `data/case_b/ac/eps_sweep_scores.csv` | **G1-AC result**: every decision (TPM-AC, TPM-DC, SAA-DC; eps 0.01-0.10) scored under AC truth | `eps_sweep_score.py` | 23 Oct |
 | `data/case_b/ac/tpm/` | TPM-AC with 8 sampled plans per day (500 days labelled by `label_train.py`), 100-400 days, vs TPM-DC on the same days | `tpm_ac.py` (CPU fits), `tpm_ac_rest.sh` | done 21 Oct 16:58 |
-| `data/case_b/ac/plans/` | G1-AC main run: AC failure-day rate of the 28 distinct plans returned by the DC campaign (first 5 plans 2,000 days, next 3 1,000 days, rare plans 200 days; nested days, load seed 0) | `evaluate_plans.py` from the main checkout (`study/g1-ac-probe`), cores 10-19; resumable per plan | running since 21 Oct 08:0x |
+| `data/case_b/ac/plans/` | AC truth, one file per plan: all 96 plans on nested reference days (load seed 0); 5 at 2,000 days, 34 at 1,000, 57 at 200 | `evaluate_plans.py` (the DC campaign's 28 plans, 21 Oct), `full_campaign.py truth` via `full_campaign_truth.sh` (other 68, 22 Oct), `extend_truth.sh` (31 ambiguous plans to 1,000 days, done 23 Oct 01:36) | done |
 
 ## Worktrees and branches
 
@@ -142,3 +144,15 @@ To remove a worktree whose `data` and `oel` are symlinks (as set up above): unli
   - Rule since: long runs from a dedicated worktree (conventions above).
 - **20-21 Oct, `pkill -f` matched the calling shell twice.** It killed the shell, leaving orphaned pool workers.
   These were cleaned up by process id. Rule since: stop by process id.
+- **22 Oct, cuts let Gurobi miss the optimum.** Checked against enumeration, 5 of 630 Case B and 1 of 540 Case A cut
+  solves returned a worse plan or none while reporting optimal. Every cut was valid (added as plain constraints they
+  keep the optimum); a tighter FeasibilityTol only moved the failures. Fixed with Presolve 0 when cuts are on (PR #32);
+  both re-solves then match enumeration in every solve. G1-AC solves were unaffected (18/18 before the fix).
+- **22 Oct, G1-AC truth stage crashed at start** (`day_job` loaded via importlib could not be pickled for spawned
+  workers), so the driver scored with missing truth. Fixed by importing the module by name; restarted with
+  `full_campaign_truth.sh`.
+- **22 Oct, `pgrep -f` with the script name matched the calling shell again**, killing it while stopping the trials
+  driver; no campaign work lost. Same rule: collect process ids explicitly, never match on a name the calling command
+  contains.
+- **22 Oct, truth-extension shards started from different plan lists** (the list was read while the eps sweep was
+  still writing). Stopped by process id within 2 minutes, nothing written; the list is now frozen to a file first.
