@@ -461,6 +461,33 @@ days under AC, against 4% in DC.
 - About 1.5 s per hourly OPF on 10 cores.
 - Next: score every DC decision of the campaign for AC safety (notebook).
 
+### Canonical G1-AC campaign (defined 21 Oct 2026)
+
+**Claim tested:** the TPM learns AC failure behaviour from simulator labels, with an unchanged MILP, where SAA cannot
+embed AC physics (that would be a non-convex MINLP with one network copy per day).
+
+**Design** (`data/case_b/ac/full_campaign.py`; drivers `full_campaign.sh`, `full_campaign_trials.sh`,
+`full_campaign_truth.sh`; all under `data/case_b/ac/`):
+- **Labels:** AC failure labels for all 96 plans on the first 1,000 training days (load seed 10) and 100 validation
+  days (load seed 20), done 22 Oct 16:41.
+- **TPM-AC:** fits at K in {10, 20, 50, 100, 200, 500}, 31 trials per size. Trial 0 is the first K days (the DC
+  campaign's trial 0); trials 1-30 draw K of the 1,000 labelled days (seed = trial). Checkpoint on the AC validation
+  days. MILPs with group cuts at eps 0.01-0.10 (0.01 / 0.05 / 0.10 in `full-campaign/`, 0.02-0.08 in `eps-sweep/ac`).
+  The 1,000-day fit exists (trial 0 only) and is left out of the results.
+- **Baselines:** the DC campaign's 30 trials. TPM-DC fits also solved at eps 0.02-0.08 (`eps-sweep/dc`); SAA-DC only
+  at its 3 eps. Compared as rates over trials, not paired by day.
+- **Truth:** AC failure-day rate of all 96 plans on nested reference days (load seed 0): 5 plans 2,000 days, 34 plans
+  1,000 days (every decision's plan still ambiguous around an eps was extended, `extend_truth.py`), 57 plans 200.
+- **Score:** `eps_sweep_scores.csv` (`eps_sweep_score.py`); notebook `notebooks/case_b_ac.ipynb`, section 3.
+
+**Result (23 Oct).** The DC optimum (02100, cost 80) fails 2.5% of days under DC and 6.1% under AC. For eps 0.03-0.06
+the DC-planned methods keep choosing it and turn out unsafe (TPM-DC 3-13% safe at 500 days for eps 0.04-0.06), while
+TPM-AC pays for the AC-safe plan (cost 110) at the AC optimum's cost: 84-100% safe at eps 0.03-0.04 from 50 days, and
+55-94% at eps 0.05. Above (eps 0.07-0.10) TPM-AC is as safe as TPM-DC or safer; its misses are cost-80 neighbours it
+underestimates (accuracy floor ~0.01, as in Case A). Below (eps 0.01-0.02) TPM-AC is worse: failures under 2% are too
+rare in 1,000 days to certify a plan. Next levers if needed: more validation days, more training days (eps 0.01),
+capacity C = 256 / 512.
+
 ## Open items and next steps
 
 1. **G1-AC:** finish the plan evaluation and its notebook; an AC-trained TPM only if time allows.

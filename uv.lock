@@ -1798,6 +1798,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pypower"
+version = "5.1.21"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bc/a7/e52848d7e82f6e97314787293ffff522c98a1d072c1388948f0d7dc9e606/pypower-5.1.21.tar.gz", hash = "sha256:e5f5a8954cc7e339dff6c6feefc242268d7db41a151da22406d1c3dac6e3010a", size = 249328, upload-time = "2026-08-01T17:45:35.334Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/64/d4/b30e11b01b20f89b9974b879d0ecfc4f0d68b66d0ebb21f5365239915053/pypower-5.1.21-py2.py3-none-any.whl", hash = "sha256:cf61990475a34b10d639ead84bd4ded608170fc7d16d69022bb9e3948731303d", size = 347615, upload-time = "2026-08-01T17:45:33.859Z" },
+]
+
+[[package]]
 name = "pyproj"
 version = "3.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2333,6 +2342,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "open-energy-lab" },
+    { name = "pypower" },
     { name = "pypsa" },
     { name = "sp-tpm" },
 ]
@@ -2353,6 +2363,7 @@ notebook = [
 [package.metadata]
 requires-dist = [
     { name = "open-energy-lab", editable = "oel" },
+    { name = "pypower", specifier = ">=5.1" },
     { name = "pypsa", specifier = ">=1.4,<2" },
     { name = "sp-tpm", editable = "oel/packages/sp-tpm" },
 ]

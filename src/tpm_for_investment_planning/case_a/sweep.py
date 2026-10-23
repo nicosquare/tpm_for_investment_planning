@@ -28,8 +28,9 @@ def job_dirs(output_dir, days, trials) -> list[Path]:
     return [Path(output_dir) / f"days-{d}" / f"trial-{t}" for d in sorted(days) for t in trials]
 
 
-def free_gpus() -> list[str]:
-    """UUIDs of GPUs used by no other user and with at least MIN_FREE_MIB free."""
+def free_gpus(max_utilization: int | None = None) -> list[str]:
+    """UUIDs of GPUs with at least MIN_FREE_MIB free and used by no other user, or, with ``max_utilization``, used by
+    others below that utilization (%)."""
 
     def query(*args):
         result = subprocess.run(["nvidia-smi", *args, "--format=csv,noheader,nounits"], capture_output=True, text=True, check=True)
@@ -42,7 +43,8 @@ def free_gpus() -> list[str]:
             return None
 
     others = {uuid for uuid, pid in query("--query-compute-apps=gpu_uuid,pid") if owner(pid) != os.getuid()}
-    return [uuid for uuid, free in query("--query-gpu=uuid,memory.free") if uuid not in others and int(free) >= MIN_FREE_MIB]
+    return [uuid for uuid, free, used in query("--query-gpu=uuid,memory.free,utilization.gpu") if int(free) >= MIN_FREE_MIB
+            and (uuid not in others or (max_utilization is not None and int(used) < max_utilization))]
 
 
 def claim(job: Path, worker: str) -> bool:
