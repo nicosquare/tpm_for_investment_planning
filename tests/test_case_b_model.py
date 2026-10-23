@@ -75,7 +75,7 @@ def test_tiebreak_returns_the_lowest_risk_minimum_cost_plan(tmp_path):
     (tmp_path / "fit.json").write_text(json.dumps(dict(components=6, features="base", uncertainty="6h")))
     risk = model.conditional_risk(milp.load_fit(tmp_path))
     eps = float(np.quantile(risk, 0.3))
-    plain, tie = milp.solve(tmp_path, eps, threads=1), milp.solve(tmp_path, eps, threads=1, tiebreak=True)
+    plain, tie = milp.solve(tmp_path, eps, threads=1, tiebreak=False), milp.solve(tmp_path, eps, threads=1)
     assert tie["status"] == 2 and abs(plain["milp"]["cost"] - tie["milp"]["cost"]) < 1e-6
     plans, cost = garver.configurations(), tie["milp"]["cost"]
     tied = tie["tiebreak"]["tied"]

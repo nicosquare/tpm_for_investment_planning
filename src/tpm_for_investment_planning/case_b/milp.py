@@ -35,11 +35,12 @@ def load_fit(fit_dir):
 
 
 def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
-          cuts: bool = False, tiebreak: bool = False) -> dict:
+          cuts: bool = False, tiebreak: bool = True) -> dict:
     """Solve the MILP and compare it with enumerating the model's exact and PWL risks over all plans. ``encoding``:
     "pwl" (sp-tpm, ``points`` per curve) or "max" (max approximation, SPN-Max). ``cuts``: add the categorical group
     no-good cuts (``encoding.group_cut_callback``). ``tiebreak``: collect every minimum-cost plan in Gurobi's solution
-    pool and return the one with the lowest TPM risk (Garver has many equal-cost plans; the cost objective is unchanged)."""
+    pool and return the one with the lowest TPM risk (Garver has many equal-cost plans; the cost objective is unchanged).
+    Canonical since 23 Oct; without it the solver picks among tied plans arbitrarily."""
     import gurobipy as gp
 
     model = load_fit(fit_dir)
