@@ -108,8 +108,11 @@ def build(loads: dict[int, np.ndarray], wind_cf: np.ndarray, eps: float, *, tau:
     return model, x, z
 
 
-def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, **kwargs) -> dict:
-    """Build and solve; report the plan, cost, status, gap, times and model size."""
+def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, tiebreak: bool = True, **kwargs) -> dict:
+    """Build and solve; report the plan, cost, status, gap, times and model size. ``tiebreak`` (canonical since 23 Oct):
+    once the minimum cost is proven, a second solve keeps cost at it and minimizes failure days plus the sample's shed
+    fraction, so among equal-cost plans SAA returns the one with the fewest failure days, then the least shed energy.
+    The failure count alone ties too often (whole days); without a tie-break the solver picks among ties arbitrarily."""
     import gurobipy as gp
 
     started = time.perf_counter()
@@ -123,9 +126,18 @@ def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, 
     result = dict(eps=eps, days=wind_cf.shape[0], status=model.Status, build_seconds=build_seconds,
                   solve_seconds=model.Runtime, size=dict(variables=model.NumVars, binaries=model.NumBinVars,
                                                          constraints=model.NumConstrs))
+    gap = model.MIPGap if model.SolCount else None
+    if tiebreak and model.Status == gp.GRB.OPTIMAL:
+        model.addConstr(model.getObjective() <= model.ObjVal + 0.5)  # costs are whole numbers: the equal-cost plans
+        shed = [v for v in model.getVars() if v.VarName.startswith("shed[")]
+        demand = sum(float(np.sum(load)) for load in loads.values())
+        model.setObjective(gp.quicksum(z.values()) + gp.quicksum(shed) / demand, gp.GRB.MINIMIZE)
+        model.Params.TimeLimit, model.Params.MIPGap = max(time_limit - model.Runtime, 1.0), 0.0
+        model.optimize()
+        result.update(solve_seconds=result["solve_seconds"] + model.Runtime, tiebreak_status=model.Status)
     if model.SolCount:
         plan = {c: 0 for c in garver.CANDIDATES}
         for (c, _), v in x.items():
             plan[c] += int(round(v.X))
-        result.update(plan=plan, cost=model.ObjVal, gap=model.MIPGap, failures=int(round(sum(v.X for v in z.values()))))
+        result.update(plan=plan, cost=garver.investment_cost(plan), gap=gap, failures=int(round(sum(v.X for v in z.values()))))
     return result
