@@ -49,7 +49,7 @@ def evaluate(out, reference_csv) -> pd.DataFrame:
     reference = pd.read_csv(reference_csv).set_index("config_index").p
     plans = garver.configurations()
     rows = []
-    for path in sorted(Path(out).glob("days-*/trial-*/*-eps*.json")):
+    for path in sorted(p for name in ("milp", "saa") for p in Path(out).glob(f"days-*/trial-*/{name}-eps*.json")):  # not milpcuts-*
         method = "tpm" if path.name.startswith("milp") else "saa"
         r = json.loads(path.read_text())
         plan = r.get("milp", {}).get("plan") if method == "tpm" else r.get("plan")

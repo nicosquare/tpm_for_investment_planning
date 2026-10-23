@@ -38,3 +38,22 @@ def test_milp_matches_enumeration_on_a_random_mixture(tmp_path):
     result = milp.solve(tmp_path, eps, threads=1)
     assert result["status"] == 2 and result["milp"]["cost"] == result["enumerated"]["cost"]
     assert result["milp"]["exact_p"] <= eps + 0.01  # within the piecewise-linear tolerance
+
+
+def test_group_cuts_keep_the_case_b_decision(tmp_path):
+    pytest.importorskip("gurobipy")
+    import json
+    import torch
+    from tpm import build_categorical_mixture
+    from tpm_for_investment_planning.case_b import milp
+
+    torch.manual_seed(1)
+    mixture = build_categorical_mixture(model.model_config(6, uncertainty="6h"), device="cpu")
+    with torch.no_grad():
+        for p in mixture.parameters():
+            p.normal_(0, 1.5)
+    torch.save(mixture.state_dict(), tmp_path / "model.pt")
+    (tmp_path / "fit.json").write_text(json.dumps(dict(components=6, features="base", uncertainty="6h")))
+    eps = float(np.quantile(model.conditional_risk(milp.load_fit(tmp_path)), 0.3))
+    plain, cut = milp.solve(tmp_path, eps, threads=1), milp.solve(tmp_path, eps, threads=1, cuts=True)
+    assert plain["status"] == cut["status"] == 2 and abs(plain["milp"]["cost"] - cut["milp"]["cost"]) < 1e-6
