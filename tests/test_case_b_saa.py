@@ -42,3 +42,5 @@ def test_saa_milp_matches_counting_on_simulator_labels():
     assert result["status"] == 2
     assert result["cost"] == counting_cost
     assert failures[configs.index(result["plan"])] <= allowed  # the MILP's plan is feasible on the simulator too
+    tied = (cost == counting_cost) & (failures <= allowed)  # tie-break: the fewest sampled failure days among them
+    assert failures[configs.index(result["plan"])] == result["failures"] == failures[tied].min()

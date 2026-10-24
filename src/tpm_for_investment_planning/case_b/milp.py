@@ -35,10 +35,12 @@ def load_fit(fit_dir):
 
 
 def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
-          cuts: bool = False) -> dict:
+          cuts: bool = False, tiebreak: bool = True) -> dict:
     """Solve the MILP and compare it with enumerating the model's exact and PWL risks over all plans. ``encoding``:
     "pwl" (sp-tpm, ``points`` per curve) or "max" (max approximation, SPN-Max). ``cuts``: add the categorical group
-    no-good cuts (``encoding.group_cut_callback``)."""
+    no-good cuts (``encoding.group_cut_callback``). ``tiebreak``: collect every minimum-cost plan in Gurobi's solution
+    pool and return the one with the lowest TPM risk (Garver has many equal-cost plans; the cost objective is unchanged).
+    Canonical since 23 Oct; without it the solver picks among tied plans arbitrarily."""
     import gurobipy as gp
 
     model = load_fit(fit_dir)
@@ -60,6 +62,9 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     milp.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * k * z for c, zs in zip(CORRIDORS, selectors)
                                   for k, z in zip(levels[c], zs)), gp.GRB.MINIMIZE)
     cut_stats = None
+    if tiebreak:  # every solution within 0.5 of the optimum: the equal-cost plans (costs are whole numbers)
+        milp.Params.PoolSearchMode, milp.Params.PoolSolutions, milp.Params.PoolGapAbs = 2, 100, 0.5
+        milp.Params.Presolve = 0  # with presolve, the pool missed a tied plan in 1 of 630 DC solves (23 Oct)
     if cuts:
         callback, cut_stats = group_cut_callback(selectors, log_ratio_records(model, None, points), eps)
         milp.Params.PreCrush = 1
@@ -84,6 +89,14 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     )
     if milp.SolCount:
         plan = {c: int(round(v.X)) for c, v in zip(CORRIDORS, decisions)}
+        if tiebreak:
+            tied = set()
+            for i in range(milp.SolCount):
+                milp.Params.SolutionNumber = i
+                if milp.PoolObjVal <= milp.ObjVal + 0.5:
+                    tied.add(plans.index({c: int(round(v.Xn)) for c, v in zip(CORRIDORS, decisions)}))
+            plan = plans[min(tied, key=lambda t: exact[t])]
+            result["tiebreak"] = dict(tied=sorted(tied), pool=milp.SolCount)
         k = plans.index(plan)
         result["milp"] = dict(plan=plan, cost=milp.ObjVal, exact_p=float(exact[k]), pwl_p=float(pwl[k]))
     return result

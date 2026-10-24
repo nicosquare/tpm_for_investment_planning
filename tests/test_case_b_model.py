@@ -57,3 +57,27 @@ def test_group_cuts_keep_the_case_b_decision(tmp_path):
     eps = float(np.quantile(model.conditional_risk(milp.load_fit(tmp_path)), 0.3))
     plain, cut = milp.solve(tmp_path, eps, threads=1), milp.solve(tmp_path, eps, threads=1, cuts=True)
     assert plain["status"] == cut["status"] == 2 and abs(plain["milp"]["cost"] - cut["milp"]["cost"]) < 1e-6
+
+
+def test_tiebreak_returns_the_lowest_risk_minimum_cost_plan(tmp_path):
+    pytest.importorskip("gurobipy")
+    import json
+    import torch
+    from tpm import build_categorical_mixture
+    from tpm_for_investment_planning.case_b import garver, milp
+
+    torch.manual_seed(1)
+    mixture = build_categorical_mixture(model.model_config(6, uncertainty="6h"), device="cpu")
+    with torch.no_grad():
+        for p in mixture.parameters():
+            p.normal_(0, 1.5)
+    torch.save(mixture.state_dict(), tmp_path / "model.pt")
+    (tmp_path / "fit.json").write_text(json.dumps(dict(components=6, features="base", uncertainty="6h")))
+    risk = model.conditional_risk(milp.load_fit(tmp_path))
+    eps = float(np.quantile(risk, 0.3))
+    plain, tie = milp.solve(tmp_path, eps, threads=1, tiebreak=False), milp.solve(tmp_path, eps, threads=1)
+    assert tie["status"] == 2 and abs(plain["milp"]["cost"] - tie["milp"]["cost"]) < 1e-6
+    plans, cost = garver.configurations(), tie["milp"]["cost"]
+    tied = tie["tiebreak"]["tied"]
+    assert plans.index(tie["milp"]["plan"]) in tied and all(abs(garver.investment_cost(plans[t]) - cost) < 1e-6 for t in tied)
+    assert tie["milp"]["exact_p"] == min(risk[t] for t in tied)
