@@ -115,6 +115,11 @@ Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers
 | `data/case_b/ac/tpm/` | TPM-AC with 8 sampled plans per day (500 days labelled by `label_train.py`), 100-400 days, vs TPM-DC on the same days | `tpm_ac.py` (CPU fits), `tpm_ac_rest.sh` | done 21 Oct 16:58 |
 | `data/case_b/ac/plans/` | AC truth, one file per plan: all 96 plans on nested reference days (load seed 0); 5 at 2,000 days, 34 at 1,000, 57 at 200 | `evaluate_plans.py` (the DC campaign's 28 plans, 21 Oct), `full_campaign.py truth` via `full_campaign_truth.sh` (other 68, 22 Oct), `extend_truth.sh` (31 ambiguous plans to 1,000 days, done 23 Oct 01:36) | done |
 
+| `data/case_b/ac/tiebreak/{ac,dc}` | **canonical TPM decisions with the tie-break** (lowest TPM risk among equal-cost plans; cuts, presolve off), TPM-AC and TPM-DC at eps 0.01-0.10, 10-500 days; scored in `eps_sweep_scores.csv` (pre-tie-break scores kept as `eps_sweep_scores-notb.csv`) | `tiebreak/run.py`, `tiebreak/score.py` (tiebreak worktree, cores 70-78) | done 23 Oct |
+| `data/case_b/campaign` (TPM, tie-break) | canonical TPM-DC decisions: `milp-eps*.json` = cut + tie-break solves (10-500 days copied from `ac/tiebreak/dc`, 1,000 days solved 23 Oct); original no-cut solves kept as `milp-notb-eps*` (used for the no-cut timing line), a no-cut tie-break attempt as `milp-tbnocut-eps*` (2 hit the time limit, 1 missed a tie); all 2,304 canonical TPM decisions match enumeration with the tie-break rule | `campaign-tiebreak.sh`, then a copy and a 90-solve script | done 23 Oct |
+| `data/case_b/campaign` (SAA, tie-break) | SAA decisions up to 200 days re-solved with the SAA tie-break (fewest sampled failure days, then least shed); old as `saa-notb-eps*`; 500 / 1,000 days unchanged (all at the time limit) | `campaign-saa-tiebreak.sh` (cores 60-69, 70-79) | done 24 Oct 00:07 |
+| `data/case_b/campaign`, `data/fits/sweep-6h-k128-pool10k` (SAA completion) | SAA evened out where it still solves: Case A 1,000 days to 30 trials at all eps; Case A 2,000 days and Case B 200 days at eps 0.01 / 0.10 (5 trials); both evaluations rewritten | `data/campaign-saa-even.sh` (cores 60-69, 70-79) | done 24 Oct 12:27 |
+
 ## Worktrees and branches
 
 | Folder | Branch | Purpose | When to remove |
