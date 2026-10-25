@@ -120,6 +120,11 @@ Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers
 | `data/case_b/campaign` (SAA, tie-break) | SAA decisions up to 200 days re-solved with the SAA tie-break (fewest sampled failure days, then least shed); old as `saa-notb-eps*`; 500 / 1,000 days unchanged (all at the time limit) | `campaign-saa-tiebreak.sh` (cores 60-69, 70-79) | done 24 Oct 00:07 |
 | `data/case_b/campaign`, `data/fits/sweep-6h-k128-pool10k` (SAA completion) | SAA evened out where it still solves: Case A 1,000 days to 30 trials at all eps; Case A 2,000 days and Case B 200 days at eps 0.01 / 0.10 (5 trials); both evaluations rewritten | `data/campaign-saa-even.sh` (cores 60-69, 70-79) | done 24 Oct 12:27 |
 
+| `data/case_b/robustness/` | plan checks A-B: every Case B decision re-scored without its training days, three-way verdicts (`heldout_dc.csv`, `heldout_ac.csv`) | `heldout.py` (reviewer worktree) | done 25 Oct (after the truth extension) |
+| `data/case_b/ac/plans/{02100,30100}.csv` | AC truth extended to all 6,938 reference days (02100: 5.78%; 30100: 0.76%) | `ac/extend_truth_all.sh` (cores 70-79 / 60-69) | done 24 Oct 22:31 |
+| `data/case_b/tau/tau-{0.005,0.02}` | plan check D: DC campaign at tau 0.5% and 2% (reference, TPM fits + MILPs with cuts, SAA up to 100 days), trials 0-9 | `tau/run.py`, `tau/run.sh` (GPU fits on 70-75, MILPs 76-79, SAA 60-69) | done 24 Oct 21:05 |
+| `data/case_b/conservative-saa/`, `conservative_saa.csv` | plan check F: SAA at alpha in {eps/4, eps/2, eps}, validated on K independent days (90 new solves, the rest reused by failure-day count) | `conservative_saa.py`, `conservative_saa.sh` (60-69, 70-79) | done 25 Oct 00:45 |
+
 ## Worktrees and branches
 
 | Folder | Branch | Purpose | When to remove |
@@ -164,3 +169,7 @@ To remove a worktree whose `data` and `oel` are symlinks (as set up above): unli
 - **23 Oct, a queued job started early.** It waited for "done" in a log that an earlier step also writes "done" to,
   so 11 small-data C = 512 re-solves ran alongside the 2,000-day re-solves for about a minute. Stopped by process id;
   the 2 results solved in that minute were deleted and re-solved alone. Rule: wait on the process id, not on a log line.
+- **24 Oct, a queued job started at once.** Its wait looked up the driver's process id with a filter that matched
+  nothing, so `kill -0` on an empty id ended the wait; the AC truth extension started before the tau run had freed its
+  cores. Stopped within seconds by process id (and its 20 orphaned workers); nothing was written. Queued scripts now
+  check the id is set before waiting.
