@@ -94,6 +94,17 @@ From ε 0.07 DC planning is simply correct, because AC no longer changes the ans
 
 ![AC outcomes](ac_outcomes.png)
 
+**Why ε 0.06 is a near-tie, not a failure.** Two things meet there, neither from the methods:
+- **a cheap plan sits right at that ε:** Garver's plans come in discrete cost levels, and the cheapest one that could
+  meet ε 0.06 is 02100, with AC risk about 5.8%, 0.2 points below ε. Any reasonable method picks it, and its verdict
+  hinges on those 0.2 points;
+- **the truth cannot be known more precisely:** it is estimated over all 6,938 historical weather days, which gives
+  5.25-6.35% at 5.8%; the interval contains 6%, and more simulation on the same days cannot shrink it (more load draws
+  per day would help only a little, since weather drives the variation).
+
+In the paper: report ε values whose optimum sits within the truth's interval as ties (decision correct up to the
+truth's precision), as for Case A's 10+70 at ε 0.10 (P 0.1012), or leave them out of the ε sweep.
+
 ## 5. Robustness (`notebooks/case_b_robustness.ipynb`)
 
 | Check | Result |
