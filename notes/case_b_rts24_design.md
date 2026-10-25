@@ -75,12 +75,13 @@ As real planners do, a short list of credible projects, small enough that **ever
 - **Simulations and campaign:** about 4-5 days, mostly background. Tight for 10 Nov; the training pool can stop at
   1,000 days if needed.
 
-## Decisions to approve
+## Decisions (approved 25 Oct 2026)
 
-1. **TNEP data:** transcribe Romero et al. 2002's RTS-24 candidate table (needs the paper; srv-01 may not reach it),
-   or use candidate circuits on existing corridors with Romero's Garver-style costs per unit length.
-2. **Planning scenario:** load growth factor and wind hub bus(es) and size, set by a calibration probe.
-3. **Candidate list:** about 10 yes/no projects (1,024 plans), screened as in section 4.
-4. **Physics:** DC only.
-5. **Trials:** TPM 30, SAA 10 (5 where hour-long).
-6. **G2's role:** supporting "bigger haystack" experiment at D = 5 and 8 (same network, larger search space).
+| # | Decision |
+|---|---|
+| 1 | **TNEP data:** Romero et al. 2002's RTS-24 candidate table (corridors, reactance, rating, cost per circuit), transcribed from the paper the user provides. |
+| 2 | **Planning scenario:** set by a calibration probe (load growth, northern wind hub bus and size), as for Garver. |
+| 3 | **Candidate list:** about 10 yes/no projects (1,024 plans), screened as in section 4; every plan simulated every day. |
+| 4 | **Physics:** DC, plus an AC check of the returned plans at the end if time allows. |
+| 5 | **Trials:** TPM 30, SAA 10 (5 where solves take an hour). |
+| 6 | **G2 has lower priority:** the larger haystack on the same network is not that interesting. No G2 campaign for now; the probe (`data/case_b/g2/probe/summary.csv`) and the D = 8 screen explain why in the notes and the response letter. |
