@@ -202,6 +202,28 @@ Remaining experiments, in order. Each produces a results notebook in `notebooks/
 **Not experiments, revisited later:** theory (R4-1, E3 bounds, D3 denominator soundness), novelty text and the
 flowchart (E1, R2-1/2, R3-1), and reconciling the claims in tracker section 4 (DRO, "conservative bias", objective).
 
+## Garver consolidation checks (24 Oct 2026)
+
+A reviewer-style pass over the Case B (Garver G1) campaigns, DC and AC, before moving to G2. No larger systems.
+
+| # | Check | What it does | Scope and cost | Status |
+|---|---|---|---|---|
+| A | Out-of-sample truth | Re-score every decision with its own training and validation weather days removed from the reference (14% of the AC reference days are AC training days; load draws already differ). No new simulation: truth is stored per plan and day | DC campaign and G1-AC; analysis only | done: 0 of 905 DC and 1 of 3,223 AC verdicts change |
+| B | Three-way verdicts | Safe / indistinguishable from ε / unsafe, from the truth's Wilson interval against ε | both notebooks; analysis only | done: 8% of AC verdicts are ambiguous, on 02100 (5.78% on all 6,938 days) at eps 0.06 and plans near 1% at eps 0.01 |
+| C | Paired tests | McNemar (exact binomial on discordant pairs) for every paired TPM-vs-SAA count | Case A and Case B notebooks | done: real differences are Case A eps 0.05 and Case B eps 0.10 (TPM), Case B eps 0.01 (SAA) |
+| D | Failure-threshold sensitivity | τ = 0.5% and 2% (canonical 1%) in DC: reference, labels, TPM fits and SAA re-solved | trials 0-9; TPM 10-1,000 days, SAA 10-100 days (SAA beyond is too slow); GPU fits + about 10 h of SAA | done: same pattern at every tau |
+| E | Trial overlap | One sentence: trials share training days at large K, so their outcomes correlate and the Wilson intervals are somewhat narrow | text only | done (notebook section E) |
+| F | Conservative SAA | Luedtke & Ahmed (2008): SAA at a sample risk level α < ε; α chosen per Pagnoncelli, Ahmed & Shapiro (2009) by validating candidates on an independent sample (the validation pool), keeping the cheapest that passes | α in {ε/4, ε/2, ε}; 10-100 days, 30 trials; about 9 h on two queues | done: 90 new solves; against it the TPM's Garver edge up to 100 days disappears (eps 0.10: 6 vs 5; eps 0.01: 9 vs 44) |
+
+Not pursued: plan-coverage reframing (the G1 claim is a faithful, tractable representation of the chance
+constraint; scalability is G2's). The observed failure rate per plan may be reported as a reference, not a competitor.
+Item F is the statistical strengthening; experiment 4 above (start solution, big-M) is the computational one.
+
+**Outcome (25 Oct):** `notebooks/case_b_robustness.ipynb`. The Garver results survive A, B and D. Against conservative
+SAA (F) the TPM has no statistical edge where SAA can be solved, so on Garver the TPM's case rests on computation (SAA
+stops solving from about 200-500 days) and representation (G1-AC: TPM-AC wins exactly where AC changes the answer,
+now eps 0.03-0.05 with 02100's AC risk at 5.8% on all 6,938 days). G2 should use conservative SAA as the SAA baseline.
+
 ## Setup
 
 - uv project, Python 3.12, package `tpm_for_investment_planning` under `src/`.

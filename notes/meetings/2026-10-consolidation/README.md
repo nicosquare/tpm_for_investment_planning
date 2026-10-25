@@ -1,0 +1,78 @@
+# Consolidation: what the campaigns now show, and what goes in the paper
+
+Meeting note, 25 October 2026. Figures: `uv run --group notebook python notes/meetings/2026-10-consolidation/make_figures.py`
+(from the repo root; they read frozen results in `data/`). Details: `notebooks/case_a_results.ipynb`,
+`case_b_results.ipynb`, `case_b_ac.ipynb`, `case_b_robustness.ipynb`; runs in `notes/runs.md`.
+
+## 1. In one page
+
+| # | Claim for the paper | Evidence | Limit |
+|---|---|---|---|
+| 1 | **The TPM's MILP does not grow with data; SAA's does, until it stops solving.** | Case A: SAA 1.5 s at 50 days → about 37 min at 2,000 (3 of 15 at the 1-hour limit); Case B: SAA 2 s → 47 min at 200 days, every solve at the limit from 500. The TPM MILP has a fixed size and solves in 2–7 s at every size with cuts (fig. 3). | SAA is a single monolithic MILP; decomposition would push its limit (stated, not tested). |
+| 2 | **With scarce data the TPM's decisions are safer than plain SAA's where the boundary is clear.** | Paired on the same days: Case A ε 0.05, 44 vs 2 trials (p < 0.0001); Case B ε 0.10, 13 vs 1 (p = 0.002) (figs. 1, 2). | Not a general advantage: Case A ε 0.10 is a tie (flat boundary), and SAA catches up with ≥ 1,000 days. |
+| 3 | **The TPM hides physics SAA cannot embed.** Trained on AC labels, it is safe where AC changes the answer; plans made with DC physics are not. | Garver under AC: for ε 0.03–0.05, TPM-AC 55–100% safe from 50 days, TPM-DC down to 3–13% and SAA-DC ≤ 40% (figs. 4, 5). | Only where AC changes the answer (ε between the DC and AC risk of the DC optimum, 2.5–5.8%). At ε ≤ 0.02 TPM-AC is data-limited. |
+| 4 | **At very small ε the TPM is cautious.** It declines when its model cannot certify a plan, and its decisions are then safe. | Case B ε 0.01: among trials where both decide, 12 vs 0; counting no decision as not safe, SAA is ahead (45 vs 12). | With little data it often finds no plan; with more data its premium shrinks (+3% at 1,000 days). |
+| 5 | **Honest statement:** against a conservative SAA (the literature's fix), the TPM has no statistical edge on Garver where SAA solves. | Up to 100 days: ε 0.10, 6 vs 5 (p = 1.0); ε 0.01 conservative SAA is safer, 44 vs 9, at about 2% cost premium vs the TPM's 64% (fig. 2). | It uses twice the data (training + validation sample). Beyond about 200 days it cannot be solved, like plain SAA. |
+
+**So the paper's argument on Garver rests on claims 1 and 3 (computation and representation); claim 2 is real but
+case- and ε-specific, and claim 5 must be stated.** G2 then tests claim 1 where enumeration and SAA truly fail.
+
+## 2. What changed since the Garver meeting, and why
+
+| Amendment | Why | Effect on the numbers |
+|---|---|---|
+| **Case A SAA is a MILP** with the battery controller in its constraints (not enumeration) | A fair SAA optimizes over the scenarios; enumeration is not available beyond toy sizes | SAA is exact (462 of 462 optimal solves match enumeration) and its solve time grows with K |
+| **Group no-good cuts** (follow-up ICLR paper) in the TPM MILP, solved with presolve off | Make larger models solvable; presolve made Gurobi miss the optimum in 6 of about 1,200 solves | TPM median 1.6 s (Case A), 2.6–7 s (Case B); C = 512 solvable (18 s); every decision matches enumeration |
+| **Tie-breaks** among equal-cost plans: TPM by its lowest risk, SAA by fewest sampled failure days then shed | Garver has many equal-cost plans; both solvers picked among them arbitrarily | Case B ε 0.05 paired count 25 vs 9 → 12 vs 10 (SAA had been picking unsafe tied plans); under AC, ε 0.07–0.10 shares rose to 81–100% for both TPMs |
+| **SAA evened out** where it solves: Case A 1,000 days to 30 trials, all ε at 2,000; Case B all ε at 200 | Comparisons with unequal coverage | Case A ε 0.10: 13 vs 8 → 13 vs 13; ε 0.01: 23 vs 23 → 37 vs 25 |
+| **Canonical G1-AC campaign**: AC labels for all 96 plans on 1,000 days, 31 trials per size, ε 0.01–0.10 | Test whether AC non-linearities can be hidden in the TPM | Claim 3 |
+| **AC truth extended**: 31 ambiguous plans to 1,000 days; 02100 and 30100 to all 6,938 days | Some verdicts were within the truth's noise | 02100's AC risk 6.1% → 5.8%: the AC window is ε 0.03–0.05 (not 0.06) |
+| **Reviewer-style checks A–F** | Pre-empt the obvious objections | Section 4 |
+
+## 3. Results
+
+**Fig. 1 — Case A: share of decisions that truly meet ε.** TPM safer with scarce data at ε 0.05; ε 0.10 is a tie
+(the flattest boundary); ε 0.01 the TPM declines with scarce data and is safer from 500 days.
+
+![Case A safety](case_a_safety.png)
+
+**Fig. 2 — Case B (DC): the same, with conservative SAA.** The TPM is safer than plain SAA at ε 0.10 with little
+data; conservative SAA closes that gap and is safer at ε 0.01. From 500 days SAA stops solving (at 1,000 days no
+solve returns a plan), the TPM stays at 100%.
+
+![Case B safety](case_b_safety.png)
+
+**Fig. 3 — Solve time vs data.** The SAA MILP grows with the number of scenario days until the 1-hour limit; the TPM
+MILP's size is fixed (dashed: with the group cuts).
+
+![Solve time](solve_time.png)
+
+**Fig. 4 — Where AC changes the answer.** Lowest risk reachable within each budget, under DC and AC. The DC optimum
+(02100, cost 80) fails on 2.5% of days under DC and 5.8% under AC: for ε in between, DC says "80 is enough", AC says
+"you need 110".
+
+![AC frontier](ac_frontier.png)
+
+**Fig. 5 — Decisions scored under AC.** In the shaded window the DC-planned methods choose 02100 more confidently with
+more data and are unsafe; the TPM trained on AC labels pays for the safe plan. Outside it, both TPMs are mostly safe.
+
+![AC by eps](ac_by_eps.png)
+
+## 4. Robustness (`notebooks/case_b_robustness.ipynb`)
+
+| Check | Result |
+|---|---|
+| A. Truth without the decision's own training days (training and truth share weather days) | Verdicts unchanged: 0 of 905 DC and 1 of 3,223 AC (unsafe → indistinguishable) |
+| B. Three-way verdicts (safe / indistinguishable / unsafe) | DC almost never ambiguous (2 of 905); under AC 8% are, and they sit on 02100 at ε 0.06 (5.8% vs 6%, a near-tie no simulation can resolve) and plans near 1% at ε 0.01 |
+| C. Paired McNemar tests | Real: Case A ε 0.05 and Case B ε 0.10 (TPM), Case B ε 0.01 (SAA). The rest are statistically comparable |
+| D. Failure threshold τ = 0.5% and 2% | Same pattern at every τ; optimal costs unchanged |
+| E. Trial overlap | Trials share training days at large K, so intervals there are somewhat narrow (one sentence in the paper) |
+| F. Conservative SAA (Luedtke & Ahmed 2008; α chosen as in Pagnoncelli, Ahmed & Shapiro 2009) | Claim 5 |
+
+## 5. Plan
+
+1. **Freeze Garver (G1)** with the results above; the paper's Case B section uses figs. 2–5 and states claim 5.
+2. **G2** (design in PR #27, decisions pending): Garver with a non-enumerable candidate set, where claim 1 is tested
+   at scale. **Conservative SAA is the SAA baseline there.**
+3. **Still open from the plan:** shifted-distribution test, discriminative-surrogate baseline (run or argue), theory,
+   and the paper text (claims as in section 1).
