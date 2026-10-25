@@ -18,11 +18,16 @@ scenario day. Reviewer 4 asked for RTS-24 explicitly.
 
 - **Data:** IEEE RTS-24 as shipped by PYPOWER (`case24_ieee_rts`): 24 buses (138 kV south, 230 kV north), 38 branches,
   33 units (3,405 MW), 2,850 MW peak load. Line reactances and ratings as in the case.
-- **TNEP layer:** the standard RTS-24 TNEP data (Romero et al. 2002, the source we use for Garver; also Fang & Hill
-  2003): candidate corridors with reactance, rating and cost per circuit. **Not available offline;** see decision 1.
-- **Stress, as for Garver:** the plain case is comfortable (19% spare capacity), so a planning scenario is needed in
-  which reinforcements matter: load growth and a wind hub. Calibrated like G1 (17 Oct): the no-expansion network
-  sheds on a meaningful share of days, and the cheapest plan meeting each eps differs across eps.
+- **TNEP layer:** the standard RTS-24 TNEP data of Fang and Hill (2003, IEEE Trans. Power Syst. 18(1), 374-380;
+  PDF in `data/`): 41 rights of way, the 34 existing branches (their Table VI) and 7 new corridors (Table I: 1-8, 2-8,
+  6-7, 13-14, 14-23, 16-23, 19-23), each with length, resistance, reactance, rating (175 / 400 / 500 MW) and cost per
+  circuit (10^4 $), up to 3 new circuits each. (Romero et al. 2002, our Garver source, does not include RTS-24.)
+- **Their planning scenario:** generation capacity and load at three times the original (10,215 MW, 8,550 MW peak),
+  generation free between zero and its maximum; the network then needs new lines. Their optimal plans (Table III) use
+  14 corridors: 1-5, 2-8, 3-24, 6-10, 7-8, 10-12, 12-13, 14-16, 14-23, 15-21, 15-24, 16-17, 16-19, 17-18.
+- **Stress, as for Garver:** start from Fang and Hill's x3 scenario, add the wind and solar hubs, and calibrate like
+  G1 (17 Oct): the no-expansion network sheds on a meaningful share of days, and the cheapest plan meeting each eps
+  differs across eps.
 
 ## 3. Uncertainty
 
@@ -46,7 +51,7 @@ validation pool and about 6,900 for the truth), on RTS-24's own system data:
 As real planners do, a short list of credible projects, small enough that **every plan is simulated on every day**
 (full coverage, as G1; G2 showed sampled coverage costs accuracy):
 - **About 10 yes/no projects** (2^10 = 1,024 plans), or 8 projects with up to 2 circuits on the most loaded corridors.
-- **Screening:** from the corridors in published RTS-24 TNEP solutions, plus those whose lines bind most often on
+- **Screening:** from the 14 corridors of Fang and Hill's optimal plans, ranked by how often their lines bind on
   stress days of the no-expansion network (congestion frequency from the direct LP).
 - **Exact truth for free:** with about 1,000 plans, every plan's risk is known (enumerated on the reference), so cost
   gaps are against the true optimum, as in G1.
@@ -87,7 +92,7 @@ As real planners do, a short list of credible projects, small enough that **ever
 
 | # | Decision |
 |---|---|
-| 1 | **TNEP data:** Romero et al. 2002's RTS-24 candidate table (corridors, reactance, rating, cost per circuit), transcribed from the paper the user provides. |
+| 1 | **TNEP data:** Fang and Hill (2003), Tables I and VI (41 rights of way), transcribed from the paper the user provided; their x3 scenario as the calibration's starting point. |
 | 2 | **Planning scenario:** set by a calibration probe (load growth, northern wind hub bus and size), as for Garver. |
 | 3 | **Candidate list:** about 10 yes/no projects (1,024 plans), screened as in section 4; every plan simulated every day. |
 | 4 | **Physics:** DC, plus an AC check of the returned plans at the end if time allows. |
