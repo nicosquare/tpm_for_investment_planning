@@ -1,0 +1,80 @@
+"""IEEE RTS-24 as a Case B network (notes/case_b_rts24_design.md).
+
+Network: PYPOWER's ``case24_ieee_rts`` (24 buses, 38 branches, 33 units). Expansion data: Fang and Hill, "A new
+strategy for transmission expansion in competitive electricity markets", IEEE Trans. Power Syst. 18(1), 2003: 41 rights
+of way, the 34 existing branches (their Table VI) and 7 new corridors (Table I), up to 3 new circuits each; reactance
+p.u. (100 MVA), rating MW and cost 10^4 US$ per circuit. Their planning scenario multiplies generation capacity and load
+by 3 (10,215 MW, 8,550 MW peak). Existing circuits per corridor are counted from the PYPOWER branches.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from .network import Network
+
+# (from, to): (reactance p.u., rating MW, cost 10^4 US$) per circuit
+EXISTING = {  # Fang and Hill, Table VI
+    (1, 2): (0.0139, 175, 3), (1, 3): (0.2112, 175, 55), (1, 5): (0.0845, 175, 22), (2, 4): (0.1267, 175, 33),
+    (2, 6): (0.192, 175, 50), (3, 9): (0.119, 175, 31), (3, 24): (0.0839, 400, 50), (4, 9): (0.1037, 175, 27),
+    (5, 10): (0.0883, 175, 23), (6, 10): (0.0605, 175, 16), (7, 8): (0.0614, 175, 16), (8, 9): (0.1651, 175, 43),
+    (8, 10): (0.1651, 175, 43), (9, 11): (0.0839, 400, 50), (9, 12): (0.0839, 400, 50), (10, 11): (0.0839, 400, 50),
+    (10, 12): (0.0839, 400, 50), (11, 13): (0.0476, 500, 66), (11, 14): (0.0418, 500, 58), (12, 13): (0.0476, 500, 66),
+    (12, 23): (0.0966, 500, 134), (13, 23): (0.0865, 500, 120), (14, 16): (0.0389, 500, 54), (15, 16): (0.0173, 500, 24),
+    (15, 21): (0.049, 500, 68), (15, 24): (0.0519, 500, 72), (16, 17): (0.0259, 500, 36), (16, 19): (0.0231, 500, 32),
+    (17, 18): (0.0144, 500, 20), (17, 22): (0.1053, 500, 146), (18, 21): (0.0259, 500, 36), (19, 20): (0.0396, 500, 55),
+    (20, 23): (0.0216, 500, 30), (21, 22): (0.0678, 500, 94),
+}
+NEW = {  # Fang and Hill, Table I
+    (1, 8): (0.1344, 175, 35), (2, 8): (0.1267, 175, 33), (6, 7): (0.192, 175, 50), (13, 14): (0.0447, 500, 62),
+    (14, 23): (0.062, 500, 86), (16, 23): (0.0822, 500, 114), (19, 23): (0.0606, 500, 84),
+}
+MAX_ADDED = 3
+SCALE = 3.0  # Fang and Hill's planning scenario: generation capacity and load x 3
+# corridors of Fang and Hill's five optimal plans (Table III): the pool for the pre-screened candidate list
+PUBLISHED = ("1-5", "2-8", "3-24", "6-10", "7-8", "10-12", "12-13", "14-16", "14-23", "15-21", "15-24", "16-17",
+             "16-19", "17-18")
+
+
+def case():
+    from pypower.case24_ieee_rts import case24_ieee_rts
+    return case24_ieee_rts()
+
+
+def existing_circuits() -> Counter:
+    """Circuits per (from, to) in the PYPOWER case (parallel branches counted)."""
+    branch = case()["branch"]
+    return Counter((int(min(f, t)), int(max(f, t))) for f, t in branch[:, :2])
+
+
+def network(candidates: dict[str, int] | None = None, scale: float = SCALE, hubs: dict[str, tuple[int, float]] | None = None) -> Network:
+    """RTS-24 at Fang and Hill's scenario (x ``scale``), with the given candidate set (default: all 41 corridors, up to
+    3 circuits) and renewable hubs (bus, MW)."""
+    c = case()
+    count = existing_circuits()
+    corridors = {f"{i}-{j}": (count[i, j], x, rating, cost) for (i, j), (x, rating, cost) in (EXISTING | NEW).items()}
+    load = {int(b): scale * float(pd) for b, pd in zip(c["bus"][:, 0], c["bus"][:, 2]) if pd > 0}
+    gen = {}
+    for b, p_max, status in zip(c["gen"][:, 0], c["gen"][:, 8], c["gen"][:, 7]):
+        if status > 0 and p_max > 0:
+            gen[int(b)] = gen.get(int(b), 0.0) + scale * float(p_max)
+    if candidates is None:
+        candidates = {name: MAX_ADDED for name in corridors}
+    return Network(tuple(int(b) for b in c["bus"][:, 0]), load, gen, corridors, candidates, hubs or {}, float(c["baseMVA"]))
+
+
+def bus_zones(net: Network) -> dict[int, str]:
+    """TSO zone whose profile each load bus follows: the 138 kV south (buses 1-10) alternates two zones, the 230 kV
+    north the other two, so each half carries two distinct but realistic load shapes."""
+    # shortcut: zones by voltage area only, no geography behind RTS-24; refine if load diversity matters in calibration
+    from .demand import ZONES
+    south, north = [b for b in net.load_mw if b <= 10], [b for b in net.load_mw if b > 10]
+    return {b: ZONES[k % 2] for k, b in enumerate(south)} | {b: ZONES[2 + k % 2] for k, b in enumerate(north)}
+
+
+def solar_cf(ghi):
+    """Per-unit output of the solar hub from global horizontal irradiance (W/m2)."""
+    import numpy as np
+    # shortcut: GHI / 1,000 W/m2, no panel angle, temperature or inverter effects; use OEL's PV model if solar's
+    # shape starts to matter in calibration
+    return np.clip(np.asarray(ghi, dtype=float) / 1000.0, 0.0, 1.0)

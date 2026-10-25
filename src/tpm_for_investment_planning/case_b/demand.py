@@ -94,8 +94,10 @@ def zone_model():
     return coefficients, np.stack(residuals, axis=1), np.asarray(dates.month)
 
 
-def bus_loads(temperature: pd.DataFrame, seed: int = SEED) -> dict[int, pd.DataFrame]:
-    """Bus -> (days x 24) load in MW for the given (days x 24) temperature frame."""
+def bus_loads(temperature: pd.DataFrame, seed: int = SEED, peaks: dict[int, float] | None = None,
+              zones: dict[int, str] | None = None) -> dict[int, pd.DataFrame]:
+    """Bus -> (days x 24) load in MW for the given (days x 24) temperature frame: each bus follows its TSO zone's
+    profile, scaled to its design peak (default: Garver's buses, zones and loads)."""
     rng = np.random.default_rng(seed)
     coefficients, library, library_month = zone_model()
     X = _design(temperature)
@@ -104,10 +106,12 @@ def bus_loads(temperature: pd.DataFrame, seed: int = SEED) -> dict[int, pd.DataF
     pick = np.array([rng.choice(np.flatnonzero(library_month == m)) for m in months])
     heating = np.clip(HEATING_BASE_C - temperature.to_numpy(), 0.0, None)
     loads = {}
-    for bus, zone in BUS_ZONE.items():
+    peaks = {b: garver.LOAD_MW[b] for b in BUS_ZONE} if peaks is None else peaks
+    zones = BUS_ZONE if zones is None else zones
+    for bus, zone in zones.items():
         base = np.einsum("dhf,hf->dh", X, coefficients[zone]) * library[pick, ZONES.index(zone)]
         load = base + heating * FUTURE_HEATING_SHARE / (1 - FUTURE_HEATING_SHARE) * base.sum() / heating.sum()
         load = load * rng.normal(1.0, DAILY_FACTOR_SD, size=(len(temperature), 1))
         design_peak = np.percentile(load.max(axis=1), DESIGN_PERCENTILE)
-        loads[bus] = pd.DataFrame(load * garver.LOAD_MW[bus] / design_peak, index=temperature.index)
+        loads[bus] = pd.DataFrame(load * peaks[bus] / design_peak, index=temperature.index)
     return loads
