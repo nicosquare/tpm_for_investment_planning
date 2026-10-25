@@ -1,0 +1,86 @@
+# Case B on IEEE RTS-24: the network-size test (design, 25 Oct 2026)
+
+Draft for approval. G1 (Garver, 6 buses, 96 plans) carries the statistical and AC arguments. G2 showed that growing
+Garver's candidate set only adds distractors: at D = 8 no plan is cheaper than G1's optima (screen of all 251 plans
+below cost 110, `data/case_b/g2/screen_d8.csv`), and sampling plans per day costs the TPM accuracy even at D = 5
+(`data/case_b/g2/probe/summary.csv`). **RTS-24 tests the dimension that matters in practice: the network.** The TPM's
+MILP never sees the network (only the decision columns and the mixture); SAA's MILP holds one copy of the network per
+scenario day. Reviewer 4 asked for RTS-24 explicitly.
+
+## 1. Role and claim
+
+- **Claim tested:** with a realistic network and a pre-screened candidate list, the TPM's decision quality matches
+  strong SAA where SAA solves, while its MILP solves in seconds at any amount of data and SAA's grows with
+  buses x lines x days until it stops.
+- **What it is not:** a decision-dimension test (that is G2's supporting role) or an AC test (DC only).
+
+## 2. Network
+
+- **Data:** IEEE RTS-24 as shipped by PYPOWER (`case24_ieee_rts`): 24 buses (138 kV south, 230 kV north), 38 branches,
+  33 units (3,405 MW), 2,850 MW peak load. Line reactances and ratings as in the case.
+- **TNEP layer:** the standard RTS-24 TNEP data (Romero et al. 2002, the source we use for Garver; also Fang & Hill
+  2003): candidate corridors with reactance, rating and cost per circuit. **Not available offline;** see decision 1.
+- **Stress, as for Garver:** the plain case is comfortable (19% spare capacity), so a planning scenario is needed in
+  which reinforcements matter: load growth and a wind hub. Calibrated like G1 (17 Oct): the no-expansion network
+  sheds on a meaningful share of days, and the cheapest plan meeting each eps differs across eps.
+
+## 3. Uncertainty
+
+Same sources as Garver, mapped to RTS-24:
+- **Load:** the TSO-zone daily/hourly model (`case_b.demand`), split over the 17 load buses by their share of peak
+  load, one load draw per day as in G1.
+- **Wind:** Husum wind (`case_b.wind`) at one or two hub buses in the 230 kV north (candidates: 16, 21, 23, where
+  RTS-24 has its large northern units), sized to make exports from the north the binding question, as bus 6 in Garver.
+- **Failure event:** shed energy > tau = 1% of daily demand; eps in {0.01, 0.05, 0.10}.
+
+## 4. Decisions: a pre-screened candidate list
+
+As real planners do, a short list of credible projects, small enough that **every plan is simulated on every day**
+(full coverage, as G1; G2 showed sampled coverage costs accuracy):
+- **About 10 yes/no projects** (2^10 = 1,024 plans), or 8 projects with up to 2 circuits on the most loaded corridors.
+- **Screening:** from the corridors in published RTS-24 TNEP solutions, plus those whose lines bind most often on
+  stress days of the no-expansion network (congestion frequency from the direct LP).
+- **Exact truth for free:** with about 1,000 plans, every plan's risk is known (enumerated on the reference), so cost
+  gaps are against the true optimum, as in G1.
+
+## 5. Methods and runs
+
+- **TPM:** C in {128, 256} (chosen on the validation pool), 6-hour blocks, group cuts, tie-break; MILP size fixed by
+  the ~10 decision columns.
+- **SAA:** plain and conservative (alpha in {eps/4, eps/2, eps}), with RTS-24's DC network per day, tie-break,
+  1-hour limit. Expected to stop solving at much smaller K than on Garver; finding that point is part of the result.
+- **Training sizes:** K in {10, 20, 50, 100, 200, 500, 1,000}; TPM 30 trials (cheap), SAA 10 trials up to where it
+  solves, 5 beyond.
+- **Truth:** all ~1,000 plans on all 6,938 weather days (load draw 0).
+
+## 6. Code
+
+- **A network description instead of Garver constants:** buses, lines, generators, load shares, wind hubs and
+  candidates as one object (`case_b.network`), with Garver and RTS-24 as two instances. The direct LP
+  (`garver.shed_ratio`), the SAA MILP and the TPM columns already take a candidate set; they would take the network.
+- **RTS-24 instance:** PYPOWER data, TNEP candidates, load split, wind hubs; calibration probe.
+- **Pools with full coverage** (every plan every day; the G1 study path, via the direct LP).
+
+## 7. Compute (to be measured; the direct LP on 24 buses is expected at ~20-40 ms per day)
+
+| Step | Estimate |
+|---|---|
+| Full-coverage training pool: 1,024 plans x 2,000 days | about 15-20 h on 10 cores (about 5 h on 40) |
+| Validation pool: 1,024 plans x 500 days | about 4-5 h on 10 cores |
+| Truth: 1,024 plans x 6,938 days | about 2 days on 10 cores (half a day on 40) |
+| TPM fits + MILPs | a few hours (GPU) |
+| SAA (plain + conservative) | 1-2 days on 4 queues |
+
+- **Code:** about 2 days (network object, instance, calibration).
+- **Simulations and campaign:** about 4-5 days, mostly background. Tight for 10 Nov; the training pool can stop at
+  1,000 days if needed.
+
+## Decisions to approve
+
+1. **TNEP data:** transcribe Romero et al. 2002's RTS-24 candidate table (needs the paper; srv-01 may not reach it),
+   or use candidate circuits on existing corridors with Romero's Garver-style costs per unit length.
+2. **Planning scenario:** load growth factor and wind hub bus(es) and size, set by a calibration probe.
+3. **Candidate list:** about 10 yes/no projects (1,024 plans), screened as in section 4.
+4. **Physics:** DC only.
+5. **Trials:** TPM 30, SAA 10 (5 where hour-long).
+6. **G2's role:** supporting "bigger haystack" experiment at D = 5 and 8 (same network, larger search space).
