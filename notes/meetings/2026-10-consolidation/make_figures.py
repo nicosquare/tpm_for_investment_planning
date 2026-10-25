@@ -94,24 +94,77 @@ def ac_frontier():
     fig.tight_layout(); fig.savefig(OUT / "ac_frontier.png", bbox_inches="tight"); plt.close(fig)
 
 
-def ac_by_eps():
+OUTCOMES = [("safe, optimum's cost", "#0ca30c", None), ("safe, overpaid", "#fab219", None),
+            ("indistinguishable from ε", "#b8b7b1", "//"), ("unsafe", "#d03b3b", None), ("no decision", "white", None)]
+
+
+def outcome(row, opt):
+    """Outcome of one decision: truth interval (lo, hi) against eps, and cost against the optimum's."""
+    if not isinstance(row.plan, str):
+        return "no decision"
+    if row.lo > row.eps:
+        return "unsafe"
+    if row.hi > row.eps:
+        return "indistinguishable from ε"
+    return "safe, optimum's cost" if row.cost <= opt[row.eps] + 1e-9 else "safe, overpaid"
+
+
+def outcome_bars(ax, frame, x, ticks, width=0.75):
+    """100% stacked bars of the outcome shares per x value (positions 0..n-1, labelled with ticks)."""
+    share = frame.groupby(x).outcome.value_counts(normalize=True).unstack(fill_value=0).reindex(ticks, fill_value=0)
+    bottom = np.zeros(len(ticks))
+    for name, color, hatch in OUTCOMES:
+        v = share.get(name, pd.Series(0, index=ticks)).to_numpy()
+        ax.bar(range(len(ticks)), v, width, bottom=bottom, color=color, hatch=hatch, edgecolor="white" if color != "white" else MUTED,
+               linewidth=0.8 if color == "white" else 0.6, label=name)
+        bottom += v
+    ax.set_xticks(range(len(ticks)), [f"{t:g}" for t in ticks]); ax.set_ylim(0, 1); ax.grid(axis="x", visible=False)
+    ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+
+
+def case_a_outcomes():
+    e = pd.read_csv(DATA / "fits/sweep-6h-k128-pool10k/evaluation.csv")
+    r = pd.read_csv(DATA / "studies/reference_summary.csv")
+    r["design"] = r.battery_option_id.str[4:] + "+" + r.solar_option_id.str[3:]
+    opt = {eps: r[r.p <= eps].cost.min() for eps in EPS}
+    e = e.drop(columns=["cost"]).merge(r[["design", "lo", "hi", "cost"]], on="design", how="left")
+    e["plan"] = e.design.where(e.status == "ok")
+    e["outcome"] = [outcome(row, opt) for row in e.itertuples()]
+    days = [50, 100, 200, 500, 1000, 2000]
+    fig, axes = plt.subplots(2, 3, figsize=(12, 5.6), sharey=True)
+    for j, eps in enumerate(EPS):
+        for i, (method, label) in enumerate((("tpm", "TPM"), ("saa", "SAA"))):
+            ax = axes[i, j]
+            outcome_bars(ax, e[(e.method == method) & np.isclose(e.eps, eps)], "days", days)
+            if i == 0: ax.set_title(f"ε = {eps:g}", loc="left")
+            if j == 0: ax.set_ylabel(f"{label}\nshare of trials")
+            if i == 1: ax.set_xlabel("Training days K")
+    axes[0, -1].legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=8.5)
+    fig.suptitle("Case A: outcome of each decision against the reference (Wilson 95%) and the optimum's cost", x=0.01, ha="left", fontsize=11)
+    fig.tight_layout(rect=(0, 0, 1, 0.95)); fig.savefig(OUT / "case_a_outcomes.png", bbox_inches="tight"); plt.close(fig)
+
+
+def ac_outcomes():
     s = pd.read_csv(DATA / "case_b/ac/eps_sweep_scores.csv", dtype={"plan": str})
-    plans = ac_plans()
-    share = s.groupby(["days", "method", "eps"]).ac_safe.mean()
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True)
-    for ax, k in zip(axes, (100, 500)):
-        ax.axvspan(plans.loc["02100", "dc_p"], plans.loc["02100", "ac_p"], color=GRID, alpha=0.8, lw=0)
-        for method, color, marker, ls, label in (("tpm-ac", TPMAC, "o", "-", "TPM trained on AC labels"),
-                                                 ("tpm-dc", TPM, "s", "-", "TPM trained on DC labels"),
-                                                 ("saa-dc", SAA, "^", "none", "SAA with DC physics")):
-            if (k, method) in share.index:
-                v = share.loc[(k, method)]
-                ax.plot(v.index, v.values, color=color, marker=marker, ls=ls, label=label)
-        ax.set_title(f"{k} training days", loc="left"); ax.set_xlabel("ε")
-        ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0)); ax.set_ylim(-0.03, 1.05)
-    axes[0].set_ylabel("Share of trials safe under AC"); axes[1].legend(loc="lower right", fontsize=8.5)
-    fig.suptitle("Plans scored under AC power flow (shaded: ε where AC changes the answer)", x=0.01, ha="left", fontsize=11)
-    fig.tight_layout(rect=(0, 0, 1, 0.92)); fig.savefig(OUT / "ac_by_eps.png", bbox_inches="tight"); plt.close(fig)
+    days = pd.concat(pd.read_csv(f, dtype={"plan": str}) for f in glob.glob(str(DATA / "case_b/ac/plans/*.csv")))
+    k = days.assign(f=days.ac_ratio > 0.01).groupby("plan").f.agg(["sum", "size"])
+    k[["lo", "hi"]] = [wilson(int(a), int(b)) for a, b in zip(k["sum"], k["size"])]
+    s = s.merge(k[["lo", "hi"]], left_on="plan", right_index=True, how="left")
+    opt = s.groupby("eps").ac_optimum_cost.first().to_dict()
+    s["outcome"] = [outcome(row, opt) for row in s.itertuples()]
+    epsilons = sorted(s.eps.unique())
+    fig, axes = plt.subplots(2, 2, figsize=(12, 5.6), sharey=True)
+    for j, d in enumerate((100, 500)):
+        for i, (method, label) in enumerate((("tpm-ac", "TPM, AC labels"), ("tpm-dc", "TPM, DC labels"))):
+            ax = axes[i, j]
+            outcome_bars(ax, s[(s.method == method) & (s.days == d)], "eps", epsilons)
+            ax.axvspan(epsilons.index(0.03) - 0.5, epsilons.index(0.05) + 0.5, color=GRID, alpha=0.35, lw=0, zorder=0)
+            if i == 0: ax.set_title(f"{d} training days", loc="left")
+            if j == 0: ax.set_ylabel(f"{label}\nshare of trials")
+            if i == 1: ax.set_xlabel("ε (shaded: where AC changes the answer)")
+    axes[0, -1].legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=8.5)
+    fig.suptitle("Garver under AC: outcome of each decision against the AC truth (Wilson 95%) and the AC optimum's cost", x=0.01, ha="left", fontsize=11)
+    fig.tight_layout(rect=(0, 0, 1, 0.95)); fig.savefig(OUT / "ac_outcomes.png", bbox_inches="tight"); plt.close(fig)
 
 
 if __name__ == "__main__":
@@ -123,4 +176,5 @@ if __name__ == "__main__":
            "Case B (DC): decisions that truly meet ε (30 trials; SAA 5 from 200 days; bands: Wilson 95%)", [10, 20, 50, 100, 200, 500, 1000])
     solve_time()
     ac_frontier()
-    ac_by_eps()
+    case_a_outcomes()
+    ac_outcomes()
