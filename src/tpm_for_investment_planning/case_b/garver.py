@@ -167,13 +167,23 @@ def shed_ratio(config, loads: dict[int, np.ndarray], wind_cf: np.ndarray, firm_m
     hourly_cost = np.zeros(width)
     hourly_cost[[col["g", b] for b in gens]] = GEN_COST
     hourly_cost[[col["s", b] for b in load_buses]] = SHED_COST
+    # one reference angle per connected part of the network: otherwise every angle shift is a zero-cost direction,
+    # which HiGHS's presolve misreads as unbounded (G2, 25 Oct)
+    part = {b: b for b in buses}
+    def root(b):
+        while part[b] != b:
+            b = part[b]
+        return b
+    for i, j, *_ in lines:
+        part[root(i)] = root(j)
+    angle = [(0.0, 0.0) if root(b) == b else (None, None) for b in buses]
     out = []
     for day in range(len(wind_cf)):
         hours = len(wind_cf[day])
         bounds = []
         for h in range(hours):
             bounds += [(0.0, gens[b]) for b in gens] + [(0.0, wind_mw * wind_cf[day][h])] \
-                + [(0.0, loads[b][day][h]) for b in load_buses] + [(None, None)] * len(buses)
+                + [(0.0, loads[b][day][h]) for b in load_buses] + angle
         b_eq = np.concatenate([[loads[b][day][h] if b in load_buses else 0.0 for b in buses] for h in range(hours)])
         res = linprog(np.tile(hourly_cost, hours), A_ub=block_diag([ub_hour] * hours, format="csr"), b_ub=np.tile(limit, hours),
                       A_eq=block_diag([eq_hour] * hours, format="csr"), b_eq=b_eq, bounds=bounds, method="highs")

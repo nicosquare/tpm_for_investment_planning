@@ -16,6 +16,11 @@ def test_direct_lp_matches_the_pypsa_dispatch():
         pypsa_ratio = garver.simulate_days(plan, frame, cf[day:day + 1], garver.FIRM_MW6, garver.WIND_MW6)
         lp_ratio = garver.shed_ratio(plan, {b: loads[b][day:day + 1] for b in loads}, cf[day:day + 1], garver.FIRM_MW6, garver.WIND_MW6)
         assert np.allclose(pypsa_ratio, lp_ratio, atol=1e-9)
+    # a network whose free angles made HiGHS's presolve report "unbounded" before reference angles were fixed
+    dates, cf, loads = day_hours(10, 1)
+    plan = {"4-6": 0, "2-6": 1, "3-5": 0, "2-5": 0, "5-6": 2, "1-5": 0, "2-3": 0, "1-3": 3}
+    ratio = garver.shed_ratio(plan, {b: loads[b][300:301] for b in loads}, cf[300:301], garver.FIRM_MW6, garver.WIND_MW6)
+    assert np.isclose(ratio[0], 0.0124495, atol=1e-6)  # PyPSA's value
 
 
 def test_sampled_pool_is_reproducible_and_follows_the_design(tmp_path):
