@@ -98,3 +98,50 @@ def transition(candidates: dict[str, int] | None = None) -> Network:
     wind_mw = 2 * NORTH_RETIRED * sum(mw for b, mw in base.gen_max_mw.items() if b > 10)
     return Network(base.buses, base.load_mw, gen, base.corridors, CANDIDATES if candidates is None else candidates,
                    {"wind": (WIND_BUS, wind_mw), "solar": (SOLAR_BUS, solar)}, base.base_mva)
+
+
+def day_inputs(net: Network, seed: int, chunk: int, chunk_days: int = 500):
+    """(dates, loads bus -> (days x 24) MW, hub availability -> (days x 24)) for a chunk of weather days and a load draw
+    (seed * 10,000 + chunk, as Garver's pools)."""
+    from . import demand, wind
+    from .model import _weather
+    w = _weather()
+    days = slice(chunk * chunk_days, (chunk + 1) * chunk_days)
+    temperature = w["temperature"].iloc[days]
+    loads = demand.bus_loads(temperature, seed=seed * 10_000 + chunk, peaks=net.load_mw, zones=bus_zones(net))
+    avail = {"wind": wind.capacity_factor(w["wind"].iloc[days].to_numpy()), "solar": solar_cf(w["ghi"].iloc[days].to_numpy())}
+    return temperature.index, {b: f.to_numpy() for b, f in loads.items()}, avail
+
+
+def _pool_job(out: str, seed: int, chunk: int, batch: int, size: int, days: int | None = None) -> str:
+    import pandas as pd
+    from pathlib import Path
+    from . import garver, network as dispatch
+    path = Path(out) / f"seed-{seed}" / f"chunk-{chunk:03d}" / f"batch-{batch:03d}.parquet"
+    if path.exists():
+        return str(path)
+    net = transition()
+    plans = garver.configurations(net.candidates)[batch * size:(batch + 1) * size]
+    dates, loads, avail = day_inputs(net, seed, chunk)
+    if days is not None:
+        dates, loads, avail = dates[:days], {b: v[:days] for b, v in loads.items()}, {k: v[:days] for k, v in avail.items()}
+    frames = [pd.DataFrame(dict(date=dates, seed=seed, config_index=batch * size + k, shed_ratio=dispatch.shed_ratio(net, p, loads, avail), **p))
+              for k, p in enumerate(plans)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    pd.concat(frames, ignore_index=True).to_parquet(temporary, index=False)
+    temporary.rename(path)  # a batch file exists only when complete
+    return str(path)
+
+
+def run_pool(out, seed: int, chunks, *, size: int = 64, workers: int = 10, shard=(0, 1), days: int | None = None) -> None:
+    """Every candidate plan on the given chunks of weather days with load draw SEED (full coverage), in batches of
+    SIZE plans; existing batch files are skipped; shard (i, n) runs every n-th job from i."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    from . import garver
+    batches = -(-len(garver.configurations(CANDIDATES)) // size)
+    jobs = [(str(out), seed, c, b, size, days) for c in chunks for b in range(batches)][shard[0]::shard[1]]
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+        for done in pool.map(_pool_job, *zip(*jobs)):
+            print(done, flush=True)

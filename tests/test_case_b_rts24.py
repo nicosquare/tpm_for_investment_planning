@@ -34,3 +34,16 @@ def test_transition_scenario_and_candidates():
     for m in net.candidates.values():
         plans *= m + 1
     assert plans == 1536
+
+
+def test_pool_covers_every_plan_and_matches_the_dispatch(tmp_path):
+    import pandas as pd
+    from tpm_for_investment_planning.case_b import garver
+    rts24._pool_job(str(tmp_path), 10, 0, 0, 3, days=4)  # the first 3 plans on 4 days
+    frame = pd.read_parquet(tmp_path / "seed-10/chunk-000/batch-000.parquet")
+    assert len(frame) == 12 and sorted(frame.config_index.unique()) == [0, 1, 2]
+    net = rts24.transition()
+    dates, loads, avail = rts24.day_inputs(net, 10, 0)
+    plan = garver.configurations(net.candidates)[2]
+    expected = network.shed_ratio(net, plan, {b: v[:4] for b, v in loads.items()}, {k: v[:4] for k, v in avail.items()})
+    assert np.allclose(frame[frame.config_index == 2].shed_ratio.to_numpy(), expected)
