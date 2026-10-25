@@ -26,12 +26,20 @@ scenario day. Reviewer 4 asked for RTS-24 explicitly.
 
 ## 3. Uncertainty
 
-Same sources as Garver, mapped to RTS-24:
-- **Load:** the TSO-zone daily/hourly model (`case_b.demand`), split over the 17 load buses by their share of peak
-  load, one load draw per day as in G1.
-- **Wind:** Husum wind (`case_b.wind`) at one or two hub buses in the 230 kV north (candidates: 16, 21, 23, where
-  RTS-24 has its large northern units), sized to make exports from the north the binding question, as bus 6 in Garver.
+Weather-driven days, as for Garver (thousands of distinct, correlated days are needed: up to 1,000 for training, a
+validation pool and about 6,900 for the truth), on RTS-24's own system data:
+- **Load:** the TSO-zone hourly model (`case_b.demand`), scaled to RTS-24's published peak and split over its 17 load
+  buses by their published shares, one load draw per day as in G1. RTS-24's own hourly profile (one deterministic year,
+  364 days) is not used for the scenarios: too few days and no weather behind it.
+- **Wind:** Husum wind (`case_b.wind`) at a hub in the 230 kV north (candidates: 16, 21, 23, near RTS-24's large
+  northern units).
+- **Solar:** Husum irradiance (GHI, already in the weather file, same days) at a hub in the 138 kV south, so that
+  north-south transfers are the planning question, as bus 6 in Garver; wind (winter, night) and solar (summer, midday)
+  make the uncertainty genuinely joint, which is the TPM's case, and echo Case A.
+- **Optional:** random generator outages from RTS-24's published forced-outage rates, only if the calibration shows
+  the instance needs more risk.
 - **Failure event:** shed energy > tau = 1% of daily demand; eps in {0.01, 0.05, 0.10}.
+- **TPM columns:** 6-hour blocks of wind, solar and system demand (12 columns).
 
 ## 4. Decisions: a pre-screened candidate list
 
@@ -83,5 +91,6 @@ As real planners do, a short list of credible projects, small enough that **ever
 | 2 | **Planning scenario:** set by a calibration probe (load growth, northern wind hub bus and size), as for Garver. |
 | 3 | **Candidate list:** about 10 yes/no projects (1,024 plans), screened as in section 4; every plan simulated every day. |
 | 4 | **Physics:** DC, plus an AC check of the returned plans at the end if time allows. |
+| 7 | **Uncertainty:** weather-driven load (RTS-24's peak and bus shares), a northern wind hub and a southern solar hub (Husum GHI, same days); generator outages optional, per calibration. |
 | 5 | **Trials:** TPM 30, SAA 10 (5 where solves take an hour). |
 | 6 | **G2 has lower priority:** the larger haystack on the same network is not that interesting. No G2 campaign for now; the probe (`data/case_b/g2/probe/summary.csv`) and the D = 8 screen explain why in the notes and the response letter. |
