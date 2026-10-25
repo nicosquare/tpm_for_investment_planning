@@ -125,6 +125,8 @@ Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers
 | `data/case_b/tau/tau-{0.005,0.02}` | plan check D: DC campaign at tau 0.5% and 2% (reference, TPM fits + MILPs with cuts, SAA up to 100 days), trials 0-9 | `tau/run.py`, `tau/run.sh` (GPU fits on 70-75, MILPs 76-79, SAA 60-69) | done 24 Oct 21:05 |
 | `data/case_b/conservative-saa/`, `conservative_saa.csv` | plan check F: SAA at alpha in {eps/4, eps/2, eps}, validated on K independent days (90 new solves, the rest reused by failure-day count) | `conservative_saa.py`, `conservative_saa.sh` (60-69, 70-79) | done 25 Oct 00:45 |
 
+| `data/case_b/g2/` | G2 probe: pools per D (5,000 days x 32 sampled plans, panel of 200 plans x 1,000 days), probe fits and MILPs at D = 5 / 8 / 11 / 15, no-cut re-solves, truth of returned plans, D = 8 optimum screen (`screen_d8.csv`) | `pools.py`, `probe.py`, `probe.sh`, `probe-d8-11.sh`, `checks.sh`, `nocut.py`, `screen_d8.py` (g2 worktree, cores 0-19, GPU fits) | done 25 Oct; G2 campaign dropped |
+
 ## Worktrees and branches
 
 | Folder | Branch | Purpose | When to remove |
@@ -173,3 +175,6 @@ To remove a worktree whose `data` and `oel` are symlinks (as set up above): unli
   nothing, so `kill -0` on an empty id ended the wait; the AC truth extension started before the tau run had freed its
   cores. Stopped within seconds by process id (and its 20 orphaned workers); nothing was written. Queued scripts now
   check the id is set before waiting.
+- **25 Oct, the direct dispatch LP crashed one G2 pool.** HiGHS's presolve reported a D = 8 network as unbounded:
+  free bus angles left a zero-cost direction. Fixed by one reference angle per connected part (matches PyPSA again;
+  regression test); the D = 5 pool built before the fix is unaffected (the bug could only abort a solve).
