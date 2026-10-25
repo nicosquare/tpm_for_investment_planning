@@ -136,8 +136,30 @@ def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, 
         model.optimize()
         result.update(solve_seconds=result["solve_seconds"] + model.Runtime, tiebreak_status=model.Status)
     if model.SolCount:
-        plan = {c: 0 for c in garver.CANDIDATES}
+        plan = {c: 0 for c in kwargs.get("candidates", garver.CANDIDATES)}
         for (c, _), v in x.items():
             plan[c] += int(round(v.X))
         result.update(plan=plan, cost=garver.investment_cost(plan), gap=gap, failures=int(round(sum(v.X for v in z.values()))))
     return result
+
+
+def conservative(loads, wind_cf, val_loads, val_cf, eps, *, fractions=(0.25, 0.5, 1.0), solved=None, **kwargs) -> dict:
+    """Conservative SAA (Luedtke & Ahmed 2008, alpha chosen as in Pagnoncelli, Ahmed & Shapiro 2009): SAA at sample
+    risk levels alpha = f * eps, each candidate plan validated on independent days (val_loads, val_cf; the same
+    dispatch as the simulator), the cheapest whose validation failure rate is <= eps kept (ties: lower rate); none
+    passes -> no choice. SAA depends on alpha only through floor(alpha K), so each count is solved once; pass the same
+    ``solved`` dict across eps to reuse them. kwargs go to ``solve`` (candidates, time_limit, threads, ...)."""
+    K, solved = wind_cf.shape[0], {} if solved is None else solved
+    tau, firm, wind_mw = kwargs.get("tau", garver.TAU), kwargs.get("firm_mw6", garver.FIRM_MW6), kwargs.get("wind_mw6", garver.WIND_MW6)
+    rows = []
+    for f in fractions:
+        count = math.floor(f * eps * K + 1e-9)
+        if count not in solved:
+            solved[count] = solve(loads, wind_cf, (count + 0.5) / K, **kwargs)  # any alpha with floor(alpha K) = count
+        result = solved[count]
+        if result.get("plan"):
+            val = garver.shed_ratio(result["plan"], val_loads, val_cf, firm, wind_mw)
+            rows.append(dict(alpha=f * eps, count=count, plan=result["plan"], cost=result["cost"], status=result["status"],
+                             val_p=float((val > tau).mean())))
+    passing = sorted((r for r in rows if r["val_p"] <= eps), key=lambda r: (r["cost"], r["val_p"]))
+    return dict(eps=eps, days=K, validation_days=len(val_cf), choice=passing[0] if passing else None, candidates=rows)

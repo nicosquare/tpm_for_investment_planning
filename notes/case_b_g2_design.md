@@ -110,3 +110,20 @@ indistinguishable from eps / unsafe / no decision), paired McNemar tests, and ne
 **Budget change:** a third eps and conservative SAA's extra alpha values raise the SAA compute in section 7 (at most
 three failure-day counts per eps and K, the rest reused); with 4 queues of 10 cores the SAA part takes about 3-4
 days. The AC labelling at D = 5 adds about 7 h on 30 cores.
+
+## Outcome of the calibration probe (25 Oct 2026): G2 deprioritized
+
+Probe at D = 5, 8, 11, 15 (C = 128, 500 / 2,000 days, trial 0; `data/case_b/g2/probe/summary.csv`):
+- **The instance is calibrated:** panel risks spread from very safe to very risky at every D, and each eps is met by
+  plans of increasing cost.
+- **The TPM is less accurate with sampled plans:** panel risk error 0.05-0.12 at every D, against 0.02-0.04 on G1,
+  even at D = 5 (1,024 plans, 32 sampled per day), so coverage costs accuracy, not only dimension. Its plans are
+  mostly safe but overpay (G1's plans, cost 80 / 80 / 110, are feasible at every D); two clear misses.
+- **The MILP grows with D:** 16-75 s at D = 8; at D = 11-15 eps 0.01 does not solve in 10 minutes. The group cuts
+  make it 5-10x faster (no-cut re-solves, `milp-nocut-eps*.json`).
+- **G2 only adds distractors:** no D = 8 plan cheaper than G1's optima is safe (all 251 plans below cost 110,
+  `data/case_b/g2/screen_d8.csv`), so the optimum is G1's.
+
+Decision (RTS-24 design, decision 6): no G2 campaign; the scaling argument moves to IEEE RTS-24
+(`notes/case_b_rts24_design.md`), with full plan coverage. The code built for G2 (instances, the direct dispatch LP,
+truth for returned plans, conservative SAA) is reused there.

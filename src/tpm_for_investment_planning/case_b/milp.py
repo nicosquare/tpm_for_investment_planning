@@ -21,14 +21,22 @@ from tpm.categorical_gurobi import attach_categorical_log_ratio, evaluate_catego
 from ..case_a.milp import log_ratio_records
 from ..encoding import attach_max_only, group_cut_callback
 from . import garver
-from .model import CORRIDORS, conditional_risk, model_config
+from .model import conditional_risk, model_config
+
+ENUMERATE_MAX = 5_000  # check against every plan only when the candidate set is this small (G1: 96; G2-5: 1,024)
+
+
+def candidates_of(fit_dir) -> dict[str, int]:
+    """The candidate set a fit was trained on (fit.json "instance"; G1 before G2 existed)."""
+    return garver.INSTANCES[json.loads((Path(fit_dir) / "fit.json").read_text()).get("instance", "g1")]
 
 
 def load_fit(fit_dir):
     """The fitted mixture of a Case B fit folder (base features only: the decisions are the corridor counts)."""
     meta = json.loads((Path(fit_dir) / "fit.json").read_text())
     assert meta.get("features", "base") == "base", "the MILP attaches the corridor counts only"
-    model = build_categorical_mixture(model_config(meta["components"], "base", meta.get("uncertainty", "daily")), device="cpu")
+    model = build_categorical_mixture(model_config(meta["components"], "base", meta.get("uncertainty", "daily"),
+                                                   candidates_of(fit_dir)), device="cpu")
     model.load_state_dict(torch.load(Path(fit_dir) / "model.pt", map_location="cpu"))
     model.eval()
     return model
@@ -36,14 +44,16 @@ def load_fit(fit_dir):
 
 def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
           cuts: bool = False, tiebreak: bool = True) -> dict:
-    """Solve the MILP and compare it with enumerating the model's exact and PWL risks over all plans. ``encoding``:
+    """Solve the MILP and, for small candidate sets, compare it with enumerating the model's exact and PWL risks over
+    all plans (G2 beyond D = 5 skips that: 4^D plans). ``encoding``:
     "pwl" (sp-tpm, ``points`` per curve) or "max" (max approximation, SPN-Max). ``cuts``: add the categorical group
     no-good cuts (``encoding.group_cut_callback``). ``tiebreak``: collect every minimum-cost plan in Gurobi's solution
     pool and return the one with the lowest TPM risk (Garver has many equal-cost plans; the cost objective is unchanged).
     Canonical since 23 Oct; without it the solver picks among tied plans arbitrarily."""
     import gurobipy as gp
 
-    model = load_fit(fit_dir)
+    model, candidates = load_fit(fit_dir), candidates_of(fit_dir)
+    corridors = tuple(candidates)
     started = time.perf_counter()
     records = log_ratio_records(model, eps, points)
     compile_seconds = time.perf_counter() - started
@@ -52,14 +62,14 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     milp.Params.OutputFlag = 0
     milp.Params.TimeLimit = time_limit
     milp.Params.Threads = threads
-    levels = {c: range(garver.CANDIDATES[c] + 1) for c in CORRIDORS}
-    selectors = [[milp.addVar(vtype=gp.GRB.BINARY, name=f"n_{c}_{k}") for k in levels[c]] for c in CORRIDORS]
-    decisions = [milp.addVar(vtype=gp.GRB.INTEGER, lb=0, ub=garver.CANDIDATES[c], name=f"n_{c}") for c in CORRIDORS]
+    levels = {c: range(candidates[c] + 1) for c in corridors}
+    selectors = [[milp.addVar(vtype=gp.GRB.BINARY, name=f"n_{c}_{k}") for k in levels[c]] for c in corridors]
+    decisions = [milp.addVar(vtype=gp.GRB.INTEGER, lb=0, ub=candidates[c], name=f"n_{c}") for c in corridors]
     if encoding == "max":
         attach_max_only(milp, decisions, selectors, records, eps)
     else:
         attach_categorical_log_ratio(milp, decisions, selectors, records)
-    milp.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * k * z for c, zs in zip(CORRIDORS, selectors)
+    milp.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * k * z for c, zs in zip(corridors, selectors)
                                   for k, z in zip(levels[c], zs)), gp.GRB.MINIMIZE)
     cut_stats = None
     if tiebreak:  # every solution within 0.5 of the optimum: the equal-cost plans (costs are whole numbers)
@@ -73,30 +83,36 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     else:
         milp.optimize()
 
-    plans = garver.configurations()
-    exact = conditional_risk(model)
-    grid = np.array([[p[c] for c in CORRIDORS] for p in plans])
-    pwl = np.exp(evaluate_categorical_log_ratio(log_ratio_records(model, None, points), grid))
-    cost = np.array([garver.investment_cost(p) for p in plans])
-    best = int(np.where(exact <= eps, cost, np.inf).argmin())
+    oracle = log_ratio_records(model, None, points)
+
+    def risks(plans):  # (exact, pwl) model risk of the given plans
+        grid = np.array([[p[c] for c in corridors] for p in plans])
+        return conditional_risk(model, plans, candidates), np.exp(evaluate_categorical_log_ratio(oracle, grid))
 
     result = dict(
         eps=eps, encoding=encoding, points=points, cuts=cut_stats, status=milp.Status, solve_seconds=milp.Runtime, compile_seconds=compile_seconds,
         gap=milp.MIPGap if milp.SolCount else None,
         size=dict(variables=milp.NumVars, binaries=milp.NumBinVars, constraints=milp.NumConstrs, sos=milp.NumSOS),
-        enumerated=dict(plan=plans[best], cost=float(cost[best]), exact_p=float(exact[best])) if exact[best] <= eps else None,
-        pwl_error=dict(mean=float(np.abs(pwl - exact).mean()), max=float(np.abs(pwl - exact).max())),
+        enumerated=None, pwl_error=None,
     )
+    if np.prod([m + 1 for m in candidates.values()]) <= ENUMERATE_MAX:
+        plans = garver.configurations(candidates)
+        exact, pwl = risks(plans)
+        cost = np.array([garver.investment_cost(p) for p in plans])
+        best = int(np.where(exact <= eps, cost, np.inf).argmin())
+        result.update(enumerated=dict(plan=plans[best], cost=float(cost[best]), exact_p=float(exact[best])) if exact[best] <= eps else None,
+                      pwl_error=dict(mean=float(np.abs(pwl - exact).mean()), max=float(np.abs(pwl - exact).max())))
     if milp.SolCount:
-        plan = {c: int(round(v.X)) for c, v in zip(CORRIDORS, decisions)}
+        plan = {c: int(round(v.X)) for c, v in zip(corridors, decisions)}
         if tiebreak:
-            tied = set()
+            tied = []
             for i in range(milp.SolCount):
                 milp.Params.SolutionNumber = i
-                if milp.PoolObjVal <= milp.ObjVal + 0.5:
-                    tied.add(plans.index({c: int(round(v.Xn)) for c, v in zip(CORRIDORS, decisions)}))
-            plan = plans[min(tied, key=lambda t: exact[t])]
-            result["tiebreak"] = dict(tied=sorted(tied), pool=milp.SolCount)
-        k = plans.index(plan)
-        result["milp"] = dict(plan=plan, cost=milp.ObjVal, exact_p=float(exact[k]), pwl_p=float(pwl[k]))
+                candidate = {c: int(round(v.Xn)) for c, v in zip(corridors, decisions)}
+                if milp.PoolObjVal <= milp.ObjVal + 0.5 and candidate not in tied:
+                    tied.append(candidate)
+            plan = tied[int(np.argmin(risks(tied)[0]))]
+            result["tiebreak"] = dict(tied=tied, pool=milp.SolCount)
+        exact_p, pwl_p = (float(v[0]) for v in risks([plan]))
+        result["milp"] = dict(plan=plan, cost=milp.ObjVal, exact_p=exact_p, pwl_p=pwl_p)
     return result

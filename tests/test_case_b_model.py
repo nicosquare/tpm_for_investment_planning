@@ -78,6 +78,34 @@ def test_tiebreak_returns_the_lowest_risk_minimum_cost_plan(tmp_path):
     plain, tie = milp.solve(tmp_path, eps, threads=1, tiebreak=False), milp.solve(tmp_path, eps, threads=1)
     assert tie["status"] == 2 and abs(plain["milp"]["cost"] - tie["milp"]["cost"]) < 1e-6
     plans, cost = garver.configurations(), tie["milp"]["cost"]
-    tied = tie["tiebreak"]["tied"]
+    tied = [plans.index(p) for p in tie["tiebreak"]["tied"]]
     assert plans.index(tie["milp"]["plan"]) in tied and all(abs(garver.investment_cost(plans[t]) - cost) < 1e-6 for t in tied)
-    assert tie["milp"]["exact_p"] == min(risk[t] for t in tied)
+    assert np.isclose(tie["milp"]["exact_p"], min(risk[t] for t in tied))
+
+
+def test_g2_milp_returns_the_cheapest_accepted_plan_without_enumerating(tmp_path):
+    pytest.importorskip("gurobipy")
+    import json
+    import torch
+    from tpm import build_categorical_mixture
+    from tpm.categorical_gurobi import evaluate_categorical_log_ratio
+    from tpm_for_investment_planning.case_a.milp import log_ratio_records
+    from tpm_for_investment_planning.case_b import garver, milp
+
+    candidates = garver.INSTANCES["g2-8"]  # 65,536 plans: the solver skips enumeration, the test does it
+    torch.manual_seed(2)
+    mixture = build_categorical_mixture(model.model_config(6, uncertainty="6h", candidates=candidates), device="cpu")
+    with torch.no_grad():
+        for p in mixture.parameters():
+            p.normal_(0, 1.5)
+    torch.save(mixture.state_dict(), tmp_path / "model.pt")
+    (tmp_path / "fit.json").write_text(json.dumps(dict(components=6, features="base", uncertainty="6h", instance="g2-8")))
+    plans = garver.configurations(candidates)
+    grid = np.array([[p[c] for c in candidates] for p in plans])
+    pwl = np.exp(evaluate_categorical_log_ratio(log_ratio_records(milp.load_fit(tmp_path), None, 9), grid))
+    eps = float(np.quantile(pwl, 0.3))
+    result = milp.solve(tmp_path, eps, threads=1, cuts=True)
+    cost = np.array([garver.investment_cost(p) for p in plans])
+    assert result["enumerated"] is None and result["status"] == 2
+    assert np.isclose(result["milp"]["cost"], cost[pwl <= eps].min())
+    assert result["milp"]["pwl_p"] <= eps + 1e-6

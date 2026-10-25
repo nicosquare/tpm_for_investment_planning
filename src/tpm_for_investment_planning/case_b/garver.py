@@ -45,6 +45,11 @@ CORRIDORS = {
 # G1 candidate set (plan, 16 Oct): maximum circuits added per corridor -> 4*3*2*2*2 = 96 networks.
 CANDIDATES = {"4-6": 3, "2-6": 2, "3-5": 1, "2-5": 1, "5-6": 1}
 
+# G2 (notes/case_b_g2_design.md): 0-3 circuits on each corridor of a nested set, G1's corridors first, then the rest
+# of Romero's table cheapest first -> 4^D plans (D = 5: 1,024 ... D = 15: 1.1 billion).
+G2_ORDER = ("4-6", "2-6", "3-5", "2-5", "5-6", "1-5", "2-3", "1-3", "1-2", "2-4", "3-6", "3-4", "1-4", "4-5", "1-6")
+INSTANCES = {"g1": CANDIDATES, **{f"g2-{d}": {c: 3 for c in G2_ORDER[:d]} for d in (5, 8, 11, 15)}}
+
 # G1 calibration (reference, 17 Oct; notes/case_b_instance.md): bus 6 = firm + wind; a day fails when its
 # shed energy / demand > TAU = 1%, the same event as Case A's shortfall ratio, with Case A's eps grid
 # (0.10 / 0.05 / 0.01 -> optimal costs 80 / 80 / 110).
@@ -121,6 +126,71 @@ def simulate_days(config, loads: dict[int, pd.DataFrame], wind_cf: np.ndarray, f
     shed = solve(n).to_numpy().reshape(days, 24).sum(axis=1)
     demand = sum(frame.to_numpy() for frame in loads.values()).sum(axis=1)
     return shed / demand
+
+
+def shed_ratio(config, loads: dict[int, np.ndarray], wind_cf: np.ndarray, firm_mw6: float, wind_mw: float) -> np.ndarray:
+    """The dispatch of ``simulate_days`` as one sparse LP per day (scipy's HiGHS), without building a PyPSA network.
+
+    G2 simulates a different plan on almost every (day, plan) pair, where PyPSA's model building (about 1.7 s per
+    one-day solve) dominates. Same model: DC flows on each corridor's merged circuits, thermal at GEN_COST, free wind
+    at bus 6, shedding at SHED_COST; returns daily shed energy / daily demand (days,). loads: bus -> (days x 24) MW.
+    """
+    from scipy.optimize import linprog
+    from scipy.sparse import block_diag, coo_matrix
+
+    buses, load_buses = list(LOAD_MW), [b for b, mw in LOAD_MW.items() if mw > 0]
+    gens = GEN_MAX_MW | {6: firm_mw6}
+    lines = [(int(c[0]), int(c[2]), existing + config.get(c, 0), x, rating)
+             for c, (existing, x, rating, _) in CORRIDORS.items() if existing + config.get(c, 0)]
+    # one hour's variables: thermal per generator bus, wind, shed per load bus, angle per bus
+    col = {("g", b): k for k, b in enumerate(gens)}
+    col[("w", 6)] = len(col)
+    col |= {("s", b): len(col) + k for k, b in enumerate(load_buses)}
+    col |= {("a", b): len(col) + k for k, b in enumerate(buses)}
+    width = len(col)
+    rows, cols, vals = [], [], []  # one hour's balance rows (bus order), then flow-limit rows (2 per line)
+    for r, b in enumerate(buses):
+        for kind in ("g", "w", "s"):
+            if (kind, b) in col:
+                rows.append(r); cols.append(col[kind, b]); vals.append(1.0)
+        for i, j, n, x, _ in lines:
+            if b in (i, j):
+                k, other = BASE_MVA * n / x, (j if b == i else i)
+                rows += [r, r]; cols += [col["a", b], col["a", other]]; vals += [-k, k]
+    eq_hour = coo_matrix((vals, (rows, cols)), shape=(len(buses), width))
+    rows, cols, vals, limit = [], [], [], []
+    for i, j, n, x, rating in lines:
+        k = BASE_MVA * n / x
+        for sign in (1.0, -1.0):
+            rows += [len(limit)] * 2; cols += [col["a", i], col["a", j]]; vals += [sign * k, -sign * k]; limit.append(n * rating)
+    ub_hour = coo_matrix((vals, (rows, cols)), shape=(len(limit), width))
+    hourly_cost = np.zeros(width)
+    hourly_cost[[col["g", b] for b in gens]] = GEN_COST
+    hourly_cost[[col["s", b] for b in load_buses]] = SHED_COST
+    # one reference angle per connected part of the network: otherwise every angle shift is a zero-cost direction,
+    # which HiGHS's presolve misreads as unbounded (G2, 25 Oct)
+    part = {b: b for b in buses}
+    def root(b):
+        while part[b] != b:
+            b = part[b]
+        return b
+    for i, j, *_ in lines:
+        part[root(i)] = root(j)
+    angle = [(0.0, 0.0) if root(b) == b else (None, None) for b in buses]
+    out = []
+    for day in range(len(wind_cf)):
+        hours = len(wind_cf[day])
+        bounds = []
+        for h in range(hours):
+            bounds += [(0.0, gens[b]) for b in gens] + [(0.0, wind_mw * wind_cf[day][h])] \
+                + [(0.0, loads[b][day][h]) for b in load_buses] + angle
+        b_eq = np.concatenate([[loads[b][day][h] if b in load_buses else 0.0 for b in buses] for h in range(hours)])
+        res = linprog(np.tile(hourly_cost, hours), A_ub=block_diag([ub_hour] * hours, format="csr"), b_ub=np.tile(limit, hours),
+                      A_eq=block_diag([eq_hour] * hours, format="csr"), b_eq=b_eq, bounds=bounds, method="highs")
+        assert res.status == 0, res.message
+        shed = res.x.reshape(hours, width)[:, [col["s", b] for b in load_buses]].sum()
+        out.append(shed / sum(loads[b][day].sum() for b in load_buses))
+    return np.array(out)
 
 
 def solve(n: pypsa.Network) -> pd.Series:
