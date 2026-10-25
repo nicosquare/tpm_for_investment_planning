@@ -26,7 +26,6 @@ from . import demand, garver, inputs, wind
 
 CORRIDORS = tuple(garver.CANDIDATES)  # decision columns 0..4: circuits added per corridor
 FAILURE = len(CORRIDORS)  # column 5
-CARDINALITIES = tuple(m + 1 for m in garver.CANDIDATES.values()) + (2,)
 UNCERTAINTY = ("daily", "6h", "6h-bus")
 LOAD_BUSES = 5
 # Optional derived decision column: circuits out of bus 6 (n_46 + n_26 + n_56), the main physical driver.
@@ -107,13 +106,13 @@ def training_days(pool: pd.DataFrame, days: int, trial: int) -> list:
     return [unique[i] for i in sorted(pick)]
 
 
-def rows_tensor(pool: pd.DataFrame, days=None, features: str = "base") -> torch.Tensor:
+def rows_tensor(pool: pd.DataFrame, days=None, features: str = "base", candidates=garver.CANDIDATES) -> torch.Tensor:
     """[corridor counts, failure, (circuits out of bus 6,) uncertainty columns u0, u1, ...]."""
     if days is not None:
         pool = pool[pool.day.isin(set(days))]
     derived = [pool[list(BUS6)].sum(axis=1).rename("bus6")] if features == "bus6" else []
     uncertain = pool.filter(regex=r"^u\d+$")
-    frame = pd.concat([pool[[*CORRIDORS, "failure"]], *derived, uncertain], axis=1)
+    frame = pd.concat([pool[[*candidates, "failure"]], *derived, uncertain], axis=1)
     return torch.tensor(frame.to_numpy(dtype=np.float64))
 
 
@@ -123,35 +122,41 @@ def empirical_risk(pool: pd.DataFrame) -> np.ndarray:
     return by_plan.reindex(range(len(garver.configurations()))).to_numpy()
 
 
-def model_config(components: int, features: str = "base", uncertainty: str = "daily") -> CategoricalMixtureConfig:
-    categorical = CARDINALITIES + ((BUS6_LEVELS,) if features == "bus6" else ())
+def model_config(components: int, features: str = "base", uncertainty: str = "daily",
+                 candidates=garver.CANDIDATES) -> CategoricalMixtureConfig:
+    assert features == "base" or candidates is garver.CANDIDATES, "the bus-6 feature is G1's"
+    categorical = tuple(m + 1 for m in candidates.values()) + (2,) + ((BUS6_LEVELS,) if features == "bus6" else ())
     first, widths = len(categorical), floors(uncertainty)
     return CategoricalMixtureConfig(components, tuple(range(first)), categorical,
                                     tuple(range(first, first + len(widths))), widths)
 
 
-def conditional_risk(model) -> np.ndarray:
-    """P(failure | plan) for every plan, with the fitted denominator."""
+def conditional_risk(model, plans=None, candidates=garver.CANDIDATES) -> np.ndarray:
+    """P(failure | plan) with the fitted denominator, for the given plans (default: every plan of the candidate set)."""
     device = next(model.parameters()).device
-    plans = torch.tensor([[c[k] for k in CORRIDORS] for c in garver.configurations()], dtype=torch.float64, device=device)
+    corridors, failure = tuple(candidates), len(candidates)
+    plans = garver.configurations(candidates) if plans is None else plans
+    plans = torch.tensor([[c[k] for k in corridors] for c in plans], dtype=torch.float64, device=device)
     panel = torch.zeros((len(plans), model.config.feature_count), dtype=torch.float64, device=device)
-    panel[:, :FAILURE] = plans
-    decisions = tuple(range(FAILURE))
-    if len(model.config.categorical_indices) > FAILURE + 1:  # derived bus-6 column, set consistently
-        panel[:, FAILURE + 1] = plans[:, [CORRIDORS.index(c) for c in BUS6]].sum(dim=1)
-        decisions = (*decisions, FAILURE + 1)
+    panel[:, :failure] = plans
+    decisions = tuple(range(failure))
+    if len(model.config.categorical_indices) > failure + 1:  # derived bus-6 column (G1 only), set consistently
+        panel[:, failure + 1] = plans[:, [corridors.index(c) for c in BUS6]].sum(dim=1)
+        decisions = (*decisions, failure + 1)
     with torch.no_grad():
         denominator = model.log_prob(panel, observed=decisions)
-        panel[:, FAILURE] = 1.0
-        risk = (model.log_prob(panel, observed=(*decisions, FAILURE)) - denominator).exp()
+        panel[:, failure] = 1.0
+        risk = (model.log_prob(panel, observed=(*decisions, failure)) - denominator).exp()
     return risk.cpu().numpy()
 
 
 def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, policy=TRAINING,
-        features: str = "base", selection: str = "mae", uncertainty: str = "daily"):
-    """Joint-MLE fit; keeps the checkpoint with the lowest validation selection error (earliest on ties)."""
+        features: str = "base", selection: str = "mae", uncertainty: str = "daily", candidates=garver.CANDIDATES,
+        panel=None):
+    """Joint-MLE fit; keeps the checkpoint with the lowest validation selection error (earliest on ties). The
+    validation risk is per plan of ``panel`` (default: every plan of the candidate set, in configurations() order)."""
     torch.manual_seed(policy["seed"])
-    model = build_categorical_mixture(model_config(components, features, uncertainty), device=rows.device)
+    model = build_categorical_mixture(model_config(components, features, uncertainty, candidates), device=rows.device)
     initialize_categorical_mixture(model, rows, seed=policy["seed"], iterations=policy["lloyd_iterations"],
                                    pseudocount=policy["pseudocount"])
     optimizer = torch.optim.Adam(model.parameters(), lr=policy["learning_rate"], betas=policy["betas"],
@@ -161,7 +166,7 @@ def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, pol
 
     def validate(update):
         nonlocal best, best_state
-        error = selection_error(conditional_risk(model), validation_risk, selection)
+        error = selection_error(conditional_risk(model, panel, candidates), validation_risk, selection)
         history.append(dict(update=update, validation_error=error))
         if best is None or error < best["validation_error"]:
             best = history[-1]

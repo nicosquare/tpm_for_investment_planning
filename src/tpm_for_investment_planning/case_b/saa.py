@@ -136,7 +136,7 @@ def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, 
         model.optimize()
         result.update(solve_seconds=result["solve_seconds"] + model.Runtime, tiebreak_status=model.Status)
     if model.SolCount:
-        plan = {c: 0 for c in garver.CANDIDATES}
+        plan = {c: 0 for c in kwargs.get("candidates", garver.CANDIDATES)}
         for (c, _), v in x.items():
             plan[c] += int(round(v.X))
         result.update(plan=plan, cost=garver.investment_cost(plan), gap=gap, failures=int(round(sum(v.X for v in z.values()))))

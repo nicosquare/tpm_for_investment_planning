@@ -45,6 +45,11 @@ CORRIDORS = {
 # G1 candidate set (plan, 16 Oct): maximum circuits added per corridor -> 4*3*2*2*2 = 96 networks.
 CANDIDATES = {"4-6": 3, "2-6": 2, "3-5": 1, "2-5": 1, "5-6": 1}
 
+# G2 (notes/case_b_g2_design.md): 0-3 circuits on each corridor of a nested set, G1's corridors first, then the rest
+# of Romero's table cheapest first -> 4^D plans (D = 5: 1,024 ... D = 15: 1.1 billion).
+G2_ORDER = ("4-6", "2-6", "3-5", "2-5", "5-6", "1-5", "2-3", "1-3", "1-2", "2-4", "3-6", "3-4", "1-4", "4-5", "1-6")
+INSTANCES = {"g1": CANDIDATES, **{f"g2-{d}": {c: 3 for c in G2_ORDER[:d]} for d in (5, 8, 11, 15)}}
+
 # G1 calibration (reference, 17 Oct; notes/case_b_instance.md): bus 6 = firm + wind; a day fails when its
 # shed energy / demand > TAU = 1%, the same event as Case A's shortfall ratio, with Case A's eps grid
 # (0.10 / 0.05 / 0.01 -> optimal costs 80 / 80 / 110).
