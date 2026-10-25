@@ -90,11 +90,23 @@ Nothing is enumerated. Each plan a method returns is simulated on the reference 
 - **Simulations and campaign:** 3-4 days, mostly in the background.
 - **Target:** results by about 31 Oct, inside the 10 Nov experiment deadline.
 
-## Decisions to approve
+## Decisions (approved 25 Oct 2026)
 
-1. **Candidate sets:** D in {5, 8, 11, 15}, 0-3 circuits per corridor, nested by cost.
-2. **Plan sampling:** M = 32 plans per day from the sparse product design (P(0) = 0.75).
-3. **Truth:** exact optimum at D = 5 only; best-known plan elsewhere.
-4. **SAA scope in G2:** K in {100, 200}, 5 trials, eps 0.05 and 0.01 (up to about 40 h). Or reduce to eps 0.05 only.
-5. **Trials:** 10 per setting instead of 30, to fit the budget.
-6. **RTS-24:** stays a stretch goal.
+| # | Decision |
+|---|---|
+| 1 | **Candidate sets:** D in {5, 8, 11, 15}, 0-3 circuits per corridor, nested by cost. |
+| 2 | **Plan sampling:** M = 32 plans per training day from the sparse product design (P(0) = 0.75). |
+| 3 | **Truth:** exact optimum at D = 5 (DC) only; elsewhere cost gaps against the best known plan (the cheapest truly safe plan any method returned). |
+| 4 | **SAA baseline: conservative SAA** (Luedtke & Ahmed 2008; alpha in {eps/4, eps/2, eps}, each candidate validated on K independent days, the cheapest passing kept; Pagnoncelli, Ahmed & Shapiro 2009), as settled on Garver (`notebooks/case_b_robustness.ipynb`). Plain SAA is its alpha = eps candidate, so it comes for free. K in {100, 200}, 1-hour limit. Replaces the "strengthened SAA (start solution, big-M)" of section 5. |
+| 5 | **Trials:** 10 per setting. |
+| 6 | **eps:** 0.01, 0.05 and 0.10, as in G1 and Case A. |
+| 7 | **Physics:** DC throughout; **plus AC at D = 5** for the representation claim: AC labels on 1,000 training days x 32 plans (about 7 h on 30 cores at G1's rate of about 4,400 plan-days per hour), AC truth for returned plans only (cost gaps against the best known AC plan; an exact AC optimum would mean screening 1,024 plans under AC, hundreds of hours). |
+| 8 | **RTS-24:** stretch goal. |
+
+**Carried over from G1:** group cuts (presolve off), the tie-break among equal-cost plans (TPM: lowest model risk;
+SAA: fewest sampled failure days, then shed), outcome reporting (safe at the best known cost / safe but overpaid /
+indistinguishable from eps / unsafe / no decision), paired McNemar tests, and near-ties reported as ties.
+
+**Budget change:** a third eps and conservative SAA's extra alpha values raise the SAA compute in section 7 (at most
+three failure-day counts per eps and K, the rest reused); with 4 queues of 10 cores the SAA part takes about 3-4
+days. The AC labelling at D = 5 adds about 7 h on 30 cores.
