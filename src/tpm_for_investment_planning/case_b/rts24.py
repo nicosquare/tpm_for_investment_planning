@@ -78,3 +78,23 @@ def solar_cf(ghi):
     # shortcut: GHI / 1,000 W/m2, no panel angle, temperature or inverter effects; use OEL's PV model if solar's
     # shape starts to matter in calibration
     return np.clip(np.asarray(ghi, dtype=float) / 1000.0, 0.0, 1.0)
+
+
+# Calibration (25 Oct, data/case_b/rts24/): a transition scenario in which renewables replace thermal where it counts.
+# South (138 kV, buses 1-10) retires 40% of its thermal for a solar hub at bus 2, north retires 10% for a wind hub at
+# bus 21, each of twice the retired capacity. Unexpanded, about 17% of days fail; eps 0.10 / 0.05 / 0.01 need plans of
+# cost 66 / 120 / 272 among the candidates (300-day enumeration), eps 0.01 for the winter peaks without wind or sun.
+SOUTH_RETIRED, NORTH_RETIRED, SOLAR_BUS, WIND_BUS = 0.4, 0.1, 2, 21
+# pre-screened candidates: the eps 0.01 plan of a backward elimination plus 11-13 (the greedy path's strongest step);
+# 9-12 up to 2 circuits, the others yes/no -> 2^9 x 3 = 1,536 plans
+CANDIDATES = {"3-24": 1, "4-9": 1, "6-10": 1, "8-9": 1, "9-12": 2, "10-11": 1, "11-13": 1, "12-13": 1, "14-16": 1, "16-17": 1}
+
+
+def transition(candidates: dict[str, int] | None = None) -> Network:
+    """The calibrated RTS-24: Fang and Hill's x 3 scenario with the transition retirements and hubs above."""
+    base = network()
+    gen = {b: mw * (1 - (SOUTH_RETIRED if b <= 10 else NORTH_RETIRED)) for b, mw in base.gen_max_mw.items()}
+    solar = 2 * SOUTH_RETIRED * sum(mw for b, mw in base.gen_max_mw.items() if b <= 10)
+    wind_mw = 2 * NORTH_RETIRED * sum(mw for b, mw in base.gen_max_mw.items() if b > 10)
+    return Network(base.buses, base.load_mw, gen, base.corridors, CANDIDATES if candidates is None else candidates,
+                   {"wind": (WIND_BUS, wind_mw), "solar": (SOLAR_BUS, solar)}, base.base_mva)

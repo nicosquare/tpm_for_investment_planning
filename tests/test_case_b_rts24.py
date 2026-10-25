@@ -23,3 +23,14 @@ def test_reinforcing_the_published_corridors_reduces_shedding():
     plan = {"1-5": 1, "3-24": 1, "6-10": 1, "7-8": 2, "10-12": 1, "14-16": 1, "16-17": 2, "17-18": 1}
     base, reinforced = network.shed_ratio(net, {}, loads, {}), network.shed_ratio(net, plan, loads, {})
     assert base.max() > 0.01 and (reinforced <= base + 1e-9).all() and reinforced.max() < base.max()
+
+
+def test_transition_scenario_and_candidates():
+    net = rts24.transition()
+    assert round(net.hubs["solar"][1]) == 1642 and round(net.hubs["wind"][1]) == 1633
+    assert round(sum(net.gen_max_mw.values())) == round(0.6 * 2052 + 0.9 * 8163)
+    assert set(net.candidates) <= set(net.corridors)
+    plans = 1
+    for m in net.candidates.values():
+        plans *= m + 1
+    assert plans == 1536

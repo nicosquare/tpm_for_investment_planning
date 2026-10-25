@@ -99,3 +99,23 @@ As real planners do, a short list of credible projects, small enough that **ever
 | 7 | **Uncertainty:** weather-driven load (RTS-24's peak and bus shares), a northern wind hub and a southern solar hub (Husum GHI, same days); generator outages optional, per calibration. |
 | 5 | **Trials:** TPM 30, SAA 10 (5 where solves take an hour). |
 | 6 | **G2 has lower priority:** the larger haystack on the same network is not that interesting. No G2 campaign for now; the probe (`data/case_b/g2/probe/summary.csv`) and the D = 8 screen explain why in the notes and the response letter. |
+
+## Calibration outcome (25 Oct 2026)
+
+All on 300 random weather days, load draw 0 (`data/case_b/rts24/`):
+- **Fang and Hill's x 3 scenario alone** fails on about 6% of days unexpanded, and adding wind or solar changes almost
+  nothing: thermal is ample and free to dispatch, so only load matters (`calibrate.csv`).
+- **Transition scenario (chosen):** the south (138 kV, buses 1-10) retires 40% of its thermal for 1,642 MW of solar at
+  bus 2; the north retires 10% for 1,633 MW of wind at bus 21. Unexpanded about 17% of days fail; with every corridor
+  at its maximum, none (`calibrate_transition.csv`; 50% south left eps 0.01 at the edge, `*-south50.csv`).
+- **Candidates:** single additions help at most 7 points, greedy forward selection stalls at 1% on winter peaks
+  without wind or sun, and a backward elimination finds an eps 0.01 plan (cost 442, 0.33%). The list is that plan's
+  9 corridors plus 11-13: 3-24, 4-9, 6-10, 8-9, 9-12 (0-2), 10-11, 11-13, 12-13, 14-16, 16-17 -> 1,536 plans
+  (`prescreen.csv`, `greedy.csv`, `backward.csv`).
+- **Optima differ by eps** (enumeration of all 1,536 plans, `enumerate_short.csv`): eps 0.10 cost 66 (6-10, 9-12),
+  eps 0.05 cost 120 (6-10, 10-11, 14-16), eps 0.01 cost 272 (two tied plans). With this many plans the optimum sits
+  just under eps (here exactly at it on 300 days); the full truth (about 20,800 days) narrows that, and three-way
+  verdicts report what stays ambiguous.
+- **Speed:** the direct LP takes about 26 ms per day on 24 buses.
+
+Fixed in `case_b.rts24` (`SOUTH_RETIRED`, `NORTH_RETIRED`, `CANDIDATES`, `transition()`).
