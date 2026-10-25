@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -32,3 +34,29 @@ def test_sampled_pool_is_reproducible_and_follows_the_design(tmp_path):
 def test_panel_plans_are_distinct():
     plans = g2.panel(garver.INSTANCES["g2-5"], size=50)
     assert len(plans) == 50 and len({tuple(p.values()) for p in plans}) == 50
+
+
+def test_truth_screens_then_refines_only_plans_near_eps(tmp_path, monkeypatch):
+    import concurrent.futures
+
+    calls = []
+
+    def short(cache, plan, seed, chunk_days=500):  # 60 real days per load draw instead of the whole record
+        calls.append((g2.code(plan), seed))
+        path = Path(cache) / f"{g2.code(plan)}-s{seed}.parquet"
+        if not path.exists():
+            dates, cf, loads = g2.day_hours(seed, 0)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame(dict(date=dates[:60], seed=seed, shed_ratio=garver.shed_ratio(
+                plan, {b: loads[b][:60] for b in loads}, cf[:60], garver.FIRM_MW6, garver.WIND_MW6))).to_parquet(path)
+        return str(path)
+
+    monkeypatch.setattr(g2, "_truth_one", short)
+    monkeypatch.setattr(g2, "ProcessPoolExecutor", lambda *a, **k: concurrent.futures.ThreadPoolExecutor(1))
+    weak, strong = {c: 0 for c in garver.INSTANCES["g2-5"]}, {c: 3 for c in garver.INSTANCES["g2-5"]}
+    screen = g2.truth(tmp_path, [weak, strong], epsilons=(), workers=1).set_index("plan")
+    assert (screen.n == 60).all() and screen.loc[g2.code(weak), "p"] > screen.loc[g2.code(strong), "hi"]
+    calls.clear()
+    full = g2.truth(tmp_path, [weak, strong], epsilons=((screen.loc[g2.code(weak), "lo"] + screen.loc[g2.code(weak), "hi"]) / 2,), workers=1).set_index("plan")
+    assert {c for c, s in calls if s > 0} == {g2.code(weak)}  # only the plan whose interval contains eps is refined
+    assert full.loc[g2.code(weak), "n"] == 180 and full.loc[g2.code(strong), "n"] == 60
