@@ -31,9 +31,11 @@ def share_panel(ax, frame, method, color, marker, label):
     lo, hi = zip(*(wilson(int(k), int(n)) for k, n in zip(g["sum"], g["size"])))
     ax.fill_between(g.index, lo, hi, color=color, alpha=0.12, lw=0)
     ax.plot(g.index, g["sum"] / g["size"], color=color, marker=marker, label=label)
+    few = g["size"] < 30  # hollow: sizes with only 5 trials, where the band is wide
+    ax.plot(g.index[few], (g["sum"] / g["size"])[few], ls="", marker=marker, color=color, mfc="white", mew=1.5)
 
 
-def safety(path, extra, name, title, days):
+def safety(path, extra, name, title, days, limit_from=None):
     e = safe(path)
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.5), sharey=True)
     for ax, eps in zip(axes, EPS):
@@ -42,9 +44,12 @@ def safety(path, extra, name, title, days):
         share_panel(ax, f, "saa", SAA, "s", "SAA")
         if extra is not None:
             share_panel(ax, extra[np.isclose(extra.eps, eps)], "saa-c", SAAC, "^", "conservative SAA")
+        if limit_from:
+            ax.axvspan(np.sqrt(limit_from * days[days.index(limit_from) - 1]), days[-1] * 1.3, color=GRID, alpha=0.35, lw=0, zorder=0)
+            ax.text(limit_from, 0.02, "SAA solves stop\nat the 1-hour limit", fontsize=8, color=MUTED)
         ax.set_xscale("log"); ax.set_xticks(days, days); ax.set_title(f"ε = {eps:g}", loc="left")
         ax.set_xlabel("Training days K"); ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0)); ax.set_ylim(-0.03, 1.05)
-    axes[0].set_ylabel("Share of trials truly safe"); axes[-1].legend(loc="lower right", fontsize=8.5)
+    axes[0].set_ylabel("Share of trials truly safe"); axes[0].legend(loc="upper left", fontsize=8.5)
     fig.suptitle(title, x=0.01, ha="left", fontsize=11)
     fig.tight_layout(rect=(0, 0, 1, 0.93)); fig.savefig(OUT / name, bbox_inches="tight"); plt.close(fig)
 
@@ -67,7 +72,8 @@ def solve_time():
         ax.axhline(3600, color=MUTED, lw=0.9, ls=":"); ax.text(saa.days.min(), 4300, "1-hour limit", fontsize=8.5, color=MUTED)
         ax.set_xscale("log"); ax.set_yscale("log"); ax.set_title(title, loc="left"); ax.set_xlabel("Training days K")
     axes[0].set_ylabel("Median solve time (s)"); axes[1].legend(loc="center right", fontsize=8.5)
-    fig.tight_layout(); fig.savefig(OUT / "solve_time.png", bbox_inches="tight"); plt.close(fig)
+    fig.suptitle("Both cases: SAA MILP 1-hour limit, 9 threads; TPM MILP 10-minute limit, 3 threads (same server)", x=0.01, ha="left", fontsize=11)
+    fig.tight_layout(rect=(0, 0, 1, 0.93)); fig.savefig(OUT / "solve_time.png", bbox_inches="tight"); plt.close(fig)
 
 
 def ac_plans():
@@ -153,27 +159,27 @@ def ac_outcomes():
     opt = s.groupby("eps").ac_optimum_cost.first().to_dict()
     s["outcome"] = [outcome(row, opt) for row in s.itertuples()]
     epsilons = sorted(s.eps.unique())
-    fig, axes = plt.subplots(2, 2, figsize=(12, 5.6), sharey=True)
+    fig, axes = plt.subplots(3, 2, figsize=(12, 8), sharey=True)
     for j, d in enumerate((100, 500)):
-        for i, (method, label) in enumerate((("tpm-ac", "TPM, AC labels"), ("tpm-dc", "TPM, DC labels"))):
+        for i, (method, label) in enumerate((("tpm-ac", "TPM, AC labels"), ("tpm-dc", "TPM, DC labels"), ("saa-dc", "SAA, DC physics\n(ε 0.01/0.05/0.10)"))):
             ax = axes[i, j]
             outcome_bars(ax, s[(s.method == method) & (s.days == d)], "eps", epsilons)
             ax.axvspan(epsilons.index(0.03) - 0.5, epsilons.index(0.05) + 0.5, color=GRID, alpha=0.35, lw=0, zorder=0)
             if i == 0: ax.set_title(f"{d} training days", loc="left")
             if j == 0: ax.set_ylabel(f"{label}\nshare of trials")
-            if i == 1: ax.set_xlabel("ε (shaded: where AC changes the answer)")
+            if i == 2: ax.set_xlabel("ε (shaded: where AC changes the answer)")
     axes[0, -1].legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=8.5)
     fig.suptitle("Garver under AC: outcome of each decision against the AC truth (Wilson 95%) and the AC optimum's cost", x=0.01, ha="left", fontsize=11)
-    fig.tight_layout(rect=(0, 0, 1, 0.95)); fig.savefig(OUT / "ac_outcomes.png", bbox_inches="tight"); plt.close(fig)
+    fig.tight_layout(rect=(0, 0, 1, 0.96)); fig.savefig(OUT / "ac_outcomes.png", bbox_inches="tight"); plt.close(fig)
 
 
 if __name__ == "__main__":
     safety(DATA / "fits/sweep-6h-k128-pool10k/evaluation.csv", None, "case_a_safety.png",
-           "Case A: decisions that truly meet ε (30 trials; SAA 5 at 2,000 days; bands: Wilson 95%)", [50, 100, 200, 500, 1000, 2000])
+           "Case A: decisions that truly meet ε (30 trials; hollow: 5 trials; bands: Wilson 95%)", [50, 100, 200, 500, 1000, 2000])
     c = pd.read_csv(DATA / "case_b/conservative_saa.csv", dtype={"plan": str})
     c = c.assign(safe=c.feasible.fillna(False).astype(bool))
     safety(DATA / "case_b/campaign/evaluation.csv", c, "case_b_safety.png",
-           "Case B (DC): decisions that truly meet ε (30 trials; SAA 5 from 200 days; bands: Wilson 95%)", [10, 20, 50, 100, 200, 500, 1000])
+           "Case B (DC): decisions that truly meet ε (30 trials; hollow: 5 trials; bands: Wilson 95%)", [10, 20, 50, 100, 200, 500, 1000], limit_from=500)
     solve_time()
     ac_frontier()
     case_a_outcomes()
