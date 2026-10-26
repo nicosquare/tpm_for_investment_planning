@@ -29,32 +29,42 @@ from . import garver
 REFERENCE_BUS = 1
 
 
-def _angle_bounds(candidates) -> dict[str, float]:
-    """Largest |theta_i - theta_j| (rad) for each candidate corridor when that corridor is not built."""
+def _angle_bounds(net) -> dict[str, float]:
+    """Largest |theta_i - theta_j| (rad) for each candidate corridor when that corridor is not built: the shortest path
+    over existing circuits with lengths rating x / BASE (Binato et al. 2001); a bus with no existing circuit (Garver's
+    bus 6) is reached through any candidate corridor to it, each capping its own angle difference at rating x / BASE."""
     existing = nx.Graph()
-    for corridor, (count, x, rating, _) in garver.CORRIDORS.items():
+    for corridor, (count, x, rating, _) in net.corridors.items():
         if count:
             i, j = map(int, corridor.split("-"))
-            existing.add_edge(i, j, length=rating * x / garver.BASE_MVA)
+            existing.add_edge(i, j, length=rating * x / net.base_mva)
     distance = dict(nx.all_pairs_dijkstra_path_length(existing, weight="length"))
-    to_six = [(int(c.split("-")[0]), garver.CORRIDORS[c][2] * garver.CORRIDORS[c][1] / garver.BASE_MVA)
-              for c in candidates if c.endswith("-6")]
     bounds = {}
-    for corridor in candidates:
+    for corridor in net.candidates:
         i, j = map(int, corridor.split("-"))
-        if j == 6:  # through whichever corridor connects bus 6: the largest such path is always valid
-            bounds[corridor] = max(cap + distance[k][i] for k, cap in to_six)
-        else:
+        if i in distance and j in distance[i]:
             bounds[corridor] = distance[i][j]
+            continue
+        lone, other = (j, i) if j not in distance else (i, j)
+        into = [(int(c.split("-")[0]) if int(c.split("-")[1]) == lone else int(c.split("-")[1]),
+                 net.corridors[c][2] * net.corridors[c][1] / net.base_mva)
+                for c in net.candidates if lone in map(int, c.split("-"))]
+        bounds[corridor] = max(cap + distance[k][other] for k, cap in into)
     return bounds
 
 
-def build(loads: dict[int, np.ndarray], wind_cf: np.ndarray, eps: float, *, tau: float = garver.TAU,
-          firm_mw6: float = garver.FIRM_MW6, wind_mw6: float = garver.WIND_MW6, candidates=garver.CANDIDATES):
-    """Gurobi model for K days: loads bus -> (K x 24) MW, wind_cf (K x 24). Returns (model, x, z)."""
+def build(loads: dict[int, np.ndarray], wind_cf: np.ndarray | None, eps: float, *, tau: float = garver.TAU,
+          firm_mw6: float = garver.FIRM_MW6, wind_mw6: float = garver.WIND_MW6, candidates=garver.CANDIDATES,
+          net=None, availability=None):
+    """Gurobi model for K days: loads bus -> (K x 24) MW. Garver by default (wind_cf: K x 24 at bus 6, firm_mw6,
+    wind_mw6, candidates); any network with ``net`` (network.Network) and ``availability`` (hub -> K x 24).
+    Returns (model, x, z)."""
     import gurobipy as gp
 
-    K, T = wind_cf.shape
+    if net is None:
+        net, availability = garver.network(firm_mw6, wind_mw6, candidates), {"wind": wind_cf}
+    candidates = net.candidates
+    K, T = next(iter(loads.values())).shape
     model = gp.Model("case-b-saa")
     x = {(c, j): model.addVar(vtype=gp.GRB.BINARY, name=f"x[{c},{j}]") for c, m in candidates.items() for j in range(m)}
     for c, m in candidates.items():
@@ -62,49 +72,54 @@ def build(loads: dict[int, np.ndarray], wind_cf: np.ndarray, eps: float, *, tau:
             model.addConstr(x[c, j] >= x[c, j + 1])
     z = model.addVars(K, vtype=gp.GRB.BINARY, name="z")
     model.addConstr(z.sum() <= math.floor(eps * K + 1e-9), name="failures")
-    bound = _angle_bounds(candidates)
+    bound = _angle_bounds(net)
 
-    buses = list(garver.LOAD_MW)
+    buses = list(net.buses)
     S = range(K * T)
     theta = model.addVars(buses, S, lb=-gp.GRB.INFINITY, name="theta")
     for s in S:
         theta[REFERENCE_BUS, s].lb = theta[REFERENCE_BUS, s].ub = 0.0
-    gen_max = {b: (firm_mw6 if b == 6 else mw) for b, mw in garver.GEN_MAX_MW.items()}
+    gen_max = net.gen_max_mw
     gen = model.addVars(list(gen_max), S, lb=0.0, ub=[gen_max[b] for b in gen_max for _ in S], name="g")
-    wind = model.addVars(S, lb=0.0, ub=list(wind_mw6 * wind_cf.ravel()), name="w")
+    hubs = {name: hub for name, hub in net.hubs.items() if name in availability}
+    renewable = {name: model.addVars(S, lb=0.0, ub=list(mw * np.asarray(availability[name], float).ravel()), name=name[0])
+                 for name, (_, mw) in hubs.items()}
     load = {b: np.asarray(loads[b], float).ravel() for b in loads}
     shed = model.addVars(list(load), S, lb=0.0, ub=[load[b][s] for b in load for s in S], name="shed")
 
-    net = {(b, s): gp.LinExpr() for b in buses for s in S}  # injections into bus b
-    for corridor, (count, x_pu, rating, _) in garver.CORRIDORS.items():
+    inject = {(b, s): gp.LinExpr() for b in buses for s in S}  # injections into bus b
+    for corridor, (count, x_pu, rating, _) in net.corridors.items():
         i, j = map(int, corridor.split("-"))
         if count:  # existing circuits of the corridor act as one line
             f = model.addVars(S, lb=-count * rating, ub=count * rating, name=f"f[{corridor}]")
-            model.addConstrs((f[s] == count * garver.BASE_MVA / x_pu * (theta[i, s] - theta[j, s]) for s in S))
+            model.addConstrs((f[s] == count * net.base_mva / x_pu * (theta[i, s] - theta[j, s]) for s in S))
             for s in S:
-                net[i, s] -= f[s]
-                net[j, s] += f[s]
+                inject[i, s] -= f[s]
+                inject[j, s] += f[s]
         for k in range(candidates.get(corridor, 0)):
             f = model.addVars(S, lb=-rating, ub=rating, name=f"f[{corridor},{k}]")
-            big_m = garver.BASE_MVA / x_pu * bound[corridor]
+            big_m = net.base_mva / x_pu * bound[corridor]
             for s in S:
-                flow = garver.BASE_MVA / x_pu * (theta[i, s] - theta[j, s])
+                flow = net.base_mva / x_pu * (theta[i, s] - theta[j, s])
                 model.addConstr(f[s] - flow <= big_m * (1 - x[corridor, k]))
                 model.addConstr(flow - f[s] <= big_m * (1 - x[corridor, k]))
                 model.addConstr(f[s] <= rating * x[corridor, k])
                 model.addConstr(-f[s] <= rating * x[corridor, k])
-                net[i, s] -= f[s]
-                net[j, s] += f[s]
+                inject[i, s] -= f[s]
+                inject[j, s] += f[s]
+    at = {}
+    for name, (b, _) in hubs.items():
+        at.setdefault(b, []).append(renewable[name])
     for s in S:
         for b in buses:
-            supply = (gen[b, s] if b in gen_max else 0) + (wind[s] if b == 6 else 0) + (shed[b, s] if b in load else 0)
-            model.addConstr(supply + net[b, s] == (load[b][s] if b in load else 0.0))
+            supply = (gen[b, s] if b in gen_max else 0) + gp.quicksum(r[s] for r in at.get(b, [])) + (shed[b, s] if b in load else 0)
+            model.addConstr(supply + inject[b, s] == (load[b][s] if b in load else 0.0))
     for k in range(K):
         hours = range(k * T, (k + 1) * T)
         demand = sum(load[b][s] for b in load for s in hours)
         model.addConstr(gp.quicksum(shed[b, s] for b in load for s in hours) <= tau * demand + demand * z[k])
 
-    model.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * v for (c, _), v in x.items()), gp.GRB.MINIMIZE)
+    model.setObjective(gp.quicksum(net.corridors[c][3] * v for (c, _), v in x.items()), gp.GRB.MINIMIZE)
     return model, x, z
 
 
@@ -123,7 +138,7 @@ def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, 
     model.Params.TimeLimit = time_limit
     model.Params.Threads = threads
     model.optimize()
-    result = dict(eps=eps, days=wind_cf.shape[0], status=model.Status, build_seconds=build_seconds,
+    result = dict(eps=eps, days=next(iter(loads.values())).shape[0], status=model.Status, build_seconds=build_seconds,
                   solve_seconds=model.Runtime, size=dict(variables=model.NumVars, binaries=model.NumBinVars,
                                                          constraints=model.NumConstrs))
     gap = model.MIPGap if model.SolCount else None
@@ -136,10 +151,10 @@ def solve(loads, wind_cf, eps, *, time_limit: float = 3600.0, threads: int = 9, 
         model.optimize()
         result.update(solve_seconds=result["solve_seconds"] + model.Runtime, tiebreak_status=model.Status)
     if model.SolCount:
-        plan = {c: 0 for c in kwargs.get("candidates", garver.CANDIDATES)}
+        plan = {c: 0 for c in (kwargs["net"].candidates if kwargs.get("net") is not None else kwargs.get("candidates", garver.CANDIDATES))}
         for (c, _), v in x.items():
             plan[c] += int(round(v.X))
-        result.update(plan=plan, cost=garver.investment_cost(plan), gap=gap, failures=int(round(sum(v.X for v in z.values()))))
+        result.update(plan=plan, cost=(kwargs["net"].cost(plan) if kwargs.get("net") is not None else garver.investment_cost(plan)), gap=gap, failures=int(round(sum(v.X for v in z.values()))))
     return result
 
 
@@ -148,8 +163,9 @@ def conservative(loads, wind_cf, val_loads, val_cf, eps, *, fractions=(0.25, 0.5
     risk levels alpha = f * eps, each candidate plan validated on independent days (val_loads, val_cf; the same
     dispatch as the simulator), the cheapest whose validation failure rate is <= eps kept (ties: lower rate); none
     passes -> no choice. SAA depends on alpha only through floor(alpha K), so each count is solved once; pass the same
-    ``solved`` dict across eps to reuse them. kwargs go to ``solve`` (candidates, time_limit, threads, ...)."""
-    K, solved = wind_cf.shape[0], {} if solved is None else solved
+    ``solved`` dict across eps to reuse them. kwargs go to ``solve`` (candidates, time_limit, threads, ...). With
+    ``net`` (and ``availability``) in kwargs, val_cf is the validation days' hub availability (hub -> days x 24)."""
+    K, solved = next(iter(loads.values())).shape[0], {} if solved is None else solved
     tau, firm, wind_mw = kwargs.get("tau", garver.TAU), kwargs.get("firm_mw6", garver.FIRM_MW6), kwargs.get("wind_mw6", garver.WIND_MW6)
     rows = []
     for f in fractions:
@@ -158,8 +174,12 @@ def conservative(loads, wind_cf, val_loads, val_cf, eps, *, fractions=(0.25, 0.5
             solved[count] = solve(loads, wind_cf, (count + 0.5) / K, **kwargs)  # any alpha with floor(alpha K) = count
         result = solved[count]
         if result.get("plan"):
-            val = garver.shed_ratio(result["plan"], val_loads, val_cf, firm, wind_mw)
+            if kwargs.get("net") is not None:
+                from . import network
+                val = network.shed_ratio(kwargs["net"], result["plan"], val_loads, val_cf)
+            else:
+                val = garver.shed_ratio(result["plan"], val_loads, val_cf, firm, wind_mw)
             rows.append(dict(alpha=f * eps, count=count, plan=result["plan"], cost=result["cost"], status=result["status"],
                              val_p=float((val > tau).mean())))
     passing = sorted((r for r in rows if r["val_p"] <= eps), key=lambda r: (r["cost"], r["val_p"]))
-    return dict(eps=eps, days=K, validation_days=len(val_cf), choice=passing[0] if passing else None, candidates=rows)
+    return dict(eps=eps, days=K, validation_days=next(iter(val_loads.values())).shape[0], choice=passing[0] if passing else None, candidates=rows)

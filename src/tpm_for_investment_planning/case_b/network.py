@@ -105,3 +105,12 @@ def shed_ratio(net: Network, plan, loads: dict[int, np.ndarray], availability: d
         shed = res.x.reshape(hours, width)[:, [col["s", b] for b in load_buses]].sum()
         out.append(shed / sum(loads[b][day].sum() for b in load_buses))
     return np.array(out)
+
+
+def instance(name: str) -> Network:
+    """A named Case B instance: "g1", "g2-5" ... "g2-15" (Garver) or "rts24" (the calibrated RTS-24)."""
+    if name == "rts24":
+        from . import rts24
+        return rts24.transition()
+    from . import garver
+    return garver.network(candidates=garver.INSTANCES[name])

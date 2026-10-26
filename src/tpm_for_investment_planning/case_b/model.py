@@ -123,10 +123,10 @@ def empirical_risk(pool: pd.DataFrame) -> np.ndarray:
 
 
 def model_config(components: int, features: str = "base", uncertainty: str = "daily",
-                 candidates=garver.CANDIDATES) -> CategoricalMixtureConfig:
+                 candidates=garver.CANDIDATES, widths=None) -> CategoricalMixtureConfig:
     assert features == "base" or candidates is garver.CANDIDATES, "the bus-6 feature is G1's"
     categorical = tuple(m + 1 for m in candidates.values()) + (2,) + ((BUS6_LEVELS,) if features == "bus6" else ())
-    first, widths = len(categorical), floors(uncertainty)
+    first, widths = len(categorical), (floors(uncertainty) if widths is None else tuple(widths))
     return CategoricalMixtureConfig(components, tuple(range(first)), categorical,
                                     tuple(range(first, first + len(widths))), widths)
 
@@ -152,11 +152,11 @@ def conditional_risk(model, plans=None, candidates=garver.CANDIDATES) -> np.ndar
 
 def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, policy=TRAINING,
         features: str = "base", selection: str = "mae", uncertainty: str = "daily", candidates=garver.CANDIDATES,
-        panel=None):
+        panel=None, widths=None):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation selection error (earliest on ties). The
     validation risk is per plan of ``panel`` (default: every plan of the candidate set, in configurations() order)."""
     torch.manual_seed(policy["seed"])
-    model = build_categorical_mixture(model_config(components, features, uncertainty, candidates), device=rows.device)
+    model = build_categorical_mixture(model_config(components, features, uncertainty, candidates, widths), device=rows.device)
     initialize_categorical_mixture(model, rows, seed=policy["seed"], iterations=policy["lloyd_iterations"],
                                    pseudocount=policy["pseudocount"])
     optimizer = torch.optim.Adam(model.parameters(), lr=policy["learning_rate"], betas=policy["betas"],

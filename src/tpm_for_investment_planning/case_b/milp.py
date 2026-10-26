@@ -26,9 +26,14 @@ from .model import conditional_risk, model_config
 ENUMERATE_MAX = 5_000  # check against every plan only when the candidate set is this small (G1: 96; G2-5: 1,024)
 
 
+def network_of(fit_dir):
+    """The Case B network a fit was trained on (fit.json "instance"; G1 before G2 existed)."""
+    from .network import instance
+    return instance(json.loads((Path(fit_dir) / "fit.json").read_text()).get("instance", "g1"))
+
+
 def candidates_of(fit_dir) -> dict[str, int]:
-    """The candidate set a fit was trained on (fit.json "instance"; G1 before G2 existed)."""
-    return garver.INSTANCES[json.loads((Path(fit_dir) / "fit.json").read_text()).get("instance", "g1")]
+    return network_of(fit_dir).candidates
 
 
 def load_fit(fit_dir):
@@ -36,7 +41,7 @@ def load_fit(fit_dir):
     meta = json.loads((Path(fit_dir) / "fit.json").read_text())
     assert meta.get("features", "base") == "base", "the MILP attaches the corridor counts only"
     model = build_categorical_mixture(model_config(meta["components"], "base", meta.get("uncertainty", "daily"),
-                                                   candidates_of(fit_dir)), device="cpu")
+                                                   candidates_of(fit_dir), meta.get("widths")), device="cpu")
     model.load_state_dict(torch.load(Path(fit_dir) / "model.pt", map_location="cpu"))
     model.eval()
     return model
@@ -52,7 +57,8 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     Canonical since 23 Oct; without it the solver picks among tied plans arbitrarily."""
     import gurobipy as gp
 
-    model, candidates = load_fit(fit_dir), candidates_of(fit_dir)
+    model, net = load_fit(fit_dir), network_of(fit_dir)
+    candidates = net.candidates
     corridors = tuple(candidates)
     started = time.perf_counter()
     records = log_ratio_records(model, eps, points)
@@ -69,7 +75,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
         attach_max_only(milp, decisions, selectors, records, eps)
     else:
         attach_categorical_log_ratio(milp, decisions, selectors, records)
-    milp.setObjective(gp.quicksum(garver.CORRIDORS[c][3] * k * z for c, zs in zip(corridors, selectors)
+    milp.setObjective(gp.quicksum(net.corridors[c][3] * k * z for c, zs in zip(corridors, selectors)
                                   for k, z in zip(levels[c], zs)), gp.GRB.MINIMIZE)
     cut_stats = None
     if tiebreak:  # every solution within 0.5 of the optimum: the equal-cost plans (costs are whole numbers)
@@ -98,7 +104,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     if np.prod([m + 1 for m in candidates.values()]) <= ENUMERATE_MAX:
         plans = garver.configurations(candidates)
         exact, pwl = risks(plans)
-        cost = np.array([garver.investment_cost(p) for p in plans])
+        cost = np.array([net.cost(p) for p in plans])
         best = int(np.where(exact <= eps, cost, np.inf).argmin())
         result.update(enumerated=dict(plan=plans[best], cost=float(cost[best]), exact_p=float(exact[best])) if exact[best] <= eps else None,
                       pwl_error=dict(mean=float(np.abs(pwl - exact).mean()), max=float(np.abs(pwl - exact).max())))
