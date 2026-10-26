@@ -127,6 +127,8 @@ Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers
 
 | `data/case_b/g2/` | G2 probe: pools per D (5,000 days x 32 sampled plans, panel of 200 plans x 1,000 days), probe fits and MILPs at D = 5 / 8 / 11 / 15, no-cut re-solves, truth of returned plans, D = 8 optimum screen (`screen_d8.csv`) | `pools.py`, `probe.py`, `probe.sh`, `probe-d8-11.sh`, `checks.sh`, `nocut.py`, `screen_d8.py` (g2 worktree, cores 0-19, GPU fits) | done 25 Oct; G2 campaign dropped |
 
+| `data/case_b/rts24/` | RTS-24 calibration: scenario scans (`calibrate*.csv`), single-addition pre-screen, greedy forward selection, backward elimination, enumeration of the candidate list (`enumerate_short.csv`); 50% south kept as `*-south50.csv` | `calibrate.py`, `prescreen.py`, `greedy.py`, `backward.py`, `enumerate_short.py` (rts24 worktree, cores 0-9) | done 25 Oct |
+
 ## Worktrees and branches
 
 | Folder | Branch | Purpose | When to remove |
