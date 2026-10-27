@@ -39,8 +39,8 @@ def test_milp_matches_enumeration_of_the_fitted_model(tmp_path):
     result = solve(_small_fit(tmp_path), 0.1, threads=1)
 
     assert result["status"] == 2
-    assert result["milp"]["cost"] == result["enumerated"]["cost"]
-    assert result["milp"]["pwl_p"] <= 0.1 + 1e-6
+    assert result["milp"]["cost"] == pytest.approx(result["enumerated"]["cost"], abs=1e-3)
+    assert result["milp"]["exact_p"] <= 0.1  # exact-risk check (the PWL is attached with a margin)
 
 
 def test_group_cuts_keep_the_decision(tmp_path):

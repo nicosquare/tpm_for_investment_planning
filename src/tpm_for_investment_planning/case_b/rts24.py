@@ -190,7 +190,7 @@ def empirical_risk(rows):
     return rows.groupby("config_index").failure.mean().reindex(range(len(garver.configurations(CANDIDATES)))).to_numpy()
 
 
-def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, components: int = 128) -> dict:
+def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, components: int = 128, conditional_weight: float = 0.0) -> dict:
     """TPM on DAYS days of the training pool (trial 0: the first days, t: a seed-t draw), checkpoint chosen on the
     validation pool's per-plan failure rate; writes model.pt, risk.csv, fit.json (instance "rts24")."""
     import json, time
@@ -204,14 +204,14 @@ def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, components: in
     rows = model.rows_tensor(train, model.training_days(train, days, trial), candidates=CANDIDATES).to(device)
     started = time.perf_counter()
     fitted, best, history = model.fit(rows, empirical_risk(load_pool(val_pool)), components=components, uncertainty="6h",
-                                      candidates=CANDIDATES, widths=WIDTHS)
+                                      candidates=CANDIDATES, widths=WIDTHS, conditional_weight=conditional_weight)
     out.mkdir(parents=True, exist_ok=True)
     plans = garver.configurations(CANDIDATES)
     pd.DataFrame([{**p, "config_index": k, "tpm_p": r} for k, (p, r) in enumerate(zip(plans, model.conditional_risk(fitted, None, CANDIDATES)))]
                  ).to_csv(out / "risk.csv", index=False)
     torch.save(fitted.state_dict(), out / "model.pt")
     meta = dict(instance="rts24", train_pool=str(train_pool), val_pool=str(val_pool), days=days, rows=len(rows), trial=trial,
-                components=components, features="base", uncertainty="6h", widths=list(WIDTHS), device=device,
+                components=components, conditional_weight=conditional_weight, features="base", uncertainty="6h", widths=list(WIDTHS), device=device,
                 fit_seconds=time.perf_counter() - started, selected=best, history=history)
     (out / "fit.json").write_text(json.dumps(meta, indent=1))
     return meta

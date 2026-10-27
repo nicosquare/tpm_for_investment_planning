@@ -36,8 +36,8 @@ def test_milp_matches_enumeration_on_a_random_mixture(tmp_path):
     risk = model.conditional_risk(milp.load_fit(tmp_path))
     eps = float(np.quantile(risk, 0.3))  # some plans feasible, some not
     result = milp.solve(tmp_path, eps, threads=1)
-    assert result["status"] == 2 and result["milp"]["cost"] == result["enumerated"]["cost"]
-    assert result["milp"]["exact_p"] <= eps + 0.01  # within the piecewise-linear tolerance
+    assert result["status"] == 2 and result["milp"]["cost"] == pytest.approx(result["enumerated"]["cost"], abs=1e-3)
+    assert result["milp"]["exact_p"] <= eps  # the exact-risk check, not only the PWL, holds eps
 
 
 def test_group_cuts_keep_the_case_b_decision(tmp_path):

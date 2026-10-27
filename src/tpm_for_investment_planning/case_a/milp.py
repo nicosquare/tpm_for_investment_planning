@@ -27,7 +27,7 @@ from tpm.categorical_gurobi import (
     evaluate_categorical_log_ratio,
 )
 
-from ..encoding import attach_max_only, group_cut_callback
+from ..encoding import PWL_MARGIN, attach_max_only, callbacks, exact_cut_callback, group_cut_callback
 from .model import conditional_risk, model_config
 from .study import BATTERY_UNIT, PANEL_UNIT
 
@@ -66,15 +66,18 @@ def log_ratio_records(model, eps: float | None, points: int = 9):
 
 
 def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
-          cuts: bool = False) -> dict:
+          cuts: bool = False, exact: bool = True) -> dict:
     """Solve the MILP and compare it with enumerating the model's exact and PWL risks. ``encoding``: "pwl" (sp-tpm,
     ``points`` per curve) or "max" (max approximation, the original paper's SPN-Max). ``cuts``: add the categorical
-    group no-good cuts (``encoding.group_cut_callback``)."""
+    group no-good cuts (``encoding.group_cut_callback``). ``exact`` (canonical since 26 Oct): the PWL is attached at
+    eps * exp(PWL_MARGIN) and every incumbent's exact model risk is checked against eps (``encoding.exact_cut_callback``)."""
     import gurobipy as gp
 
     model, batteries, solars, (battery_cost, solar_cost) = load_fit(fit_dir)
     started = time.perf_counter()
-    records = log_ratio_records(model, eps, points)
+    exact = exact and encoding == "pwl"  # the max encoding is the original paper's baseline, scored as it is
+    limit = eps * math.exp(PWL_MARGIN) if exact else eps
+    records = log_ratio_records(model, limit, points)
     compile_seconds = time.perf_counter() - started
 
     milp = gp.Model("case-a")
@@ -98,16 +101,23 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
         + gp.quicksum(c * z for c, z in zip(solar_cost, selectors[1])),
         gp.GRB.MINIMIZE,
     )
-    cut_stats = None
+    cut_stats = exact_stats = group = exact_check = None
+    risk = conditional_risk(model, (len(batteries), len(solars)))
     if cuts:
-        callback, cut_stats = group_cut_callback(selectors, log_ratio_records(model, None, points), eps)
+        group = group_cut_callback(selectors, log_ratio_records(model, None, points), limit)
         milp.Params.PreCrush = 1
         milp.Params.Presolve = 0  # with presolve, valid callback cuts made Gurobi miss the optimum in 1-5 of ~600 solves (22 Oct)
+    if exact:
+        exact_check = exact_cut_callback(selectors, lambda orders: risk[orders[:, 0], orders[:, 1]], eps)
+        milp.Params.LazyConstraints = 1
+    if cuts or exact:
+        callback, _ = callbacks(group, exact_check)
+        cut_stats, exact_stats = group and group[1], exact_check and exact_check[1]
         milp.optimize(callback)
     else:
         milp.optimize()
 
-    exact = conditional_risk(model, (len(batteries), len(solars)))
+    exact = risk
     grid = np.array([(b, s) for b in range(len(batteries)) for s in range(len(solars))])
     pwl = np.exp(evaluate_categorical_log_ratio(log_ratio_records(model, None, points), grid)).reshape(exact.shape)
     cost = battery_cost[:, None] + solar_cost[None, :]
@@ -118,6 +128,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
         encoding=encoding,
         points=points,
         cuts=cut_stats,
+        exact_cuts=exact_stats,
         status=milp.Status,
         solve_seconds=milp.Runtime,
         compile_seconds=compile_seconds,
