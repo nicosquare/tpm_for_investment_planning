@@ -135,6 +135,9 @@ Notebook generators (scripts that rebuilt `notebooks/*.ipynb`) and small helpers
 | `data/case_b/rts24/campaign-w10` | **canonical RTS-24 TPM**: w = 10 refit of all 210 fits, exact-risk MILPs, scored with the campaign's SAA (`scores.csv`) | `W=10 campaign.py`, `campaign-w10.sh` | done 27 Oct 10:54 |
 | `data/probe-w/` | w = 10 probe on Case A (100/500/2,000 days) and Garver (20/100/500), trials 0-9, vs the w = 0 campaigns: error -15 to -50 %, safe-decision cost premium down, safety near eps not better (less accidental caution) | `probe.py`, `probe.sh` | done 27 Oct |
 | exact-risk MILP rerun | every canonical TPM MILP (Case A, Garver, G1-AC TPM-AC/DC, RTS-24; 5,094) re-solved with the PWL at eps x e^0.25 and the exact-risk lazy cuts; old files `milp-pwl-eps*`, old scores `evaluation-pwl.csv`, `eps_sweep_scores-pwl.csv` | `data/exact_rerun.py`, `exact_rerun.sh` | done 27 Oct 09:35 |
+| `data/classifier/` | classifier probe: counting, logistic (pairwise), 2 x 32 ReLU vs the TPM on P(failure \| plan), Case A / Garver / RTS-24, 3 sizes, trials 0-9; decisions by enumeration | `probe.py CASE`, `probe.sh` (classifier worktree, removed) | done 27 Oct |
+| `data/shift/` | shift test: stress subsets (demand / wind / both), TPM conditioned vs classifiers (all days, S days, weather inputs); Garver trials 0-9, RTS-24 0-4; `fix/`: TPM with the failure term given plan and day (`condition_on_uncertainty`), Garver trials 0-4 | `shift.py {prep,run}`, `run.sh`, `rts24-5.sh`, `fix_fits.py`, `fix.sh` | done 27 Oct |
+| robustness refresh | checks A and D re-run on the exact-risk decisions (tau MILPs re-solved, old `milp-pwl-eps*`; `evaluation-pwl.csv`, `heldout_*-pwl.csv` kept) | `data/case_b/robustness/refresh_exact.sh` | done 27 Oct 14:33 |
 
 ## Worktrees and branches
 
