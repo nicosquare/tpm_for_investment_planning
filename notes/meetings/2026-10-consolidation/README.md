@@ -289,10 +289,10 @@ truth's precision), as for Case A's 10+70 at ε 0.10 (P 0.1012), or leave them o
 
 | Check | Result |
 |---|---|
-| A. Truth without the decision's own training days (training and truth share weather days) | *Being refreshed for the exact-risk MILP (27 Oct); before it:* verdicts unchanged: 0 of 905 DC and 1 of 3,223 AC (unsafe → indistinguishable) |
+| A. Truth without the decision's own training days (training and truth share weather days) | Verdicts unchanged: 0 of 916 DC and 2 of 3,233 AC (near-ties at ε 0.01, safe ↔ indistinguishable); exact-risk decisions |
 | B. Three-way verdicts (safe / indistinguishable / unsafe) | DC almost never ambiguous (2 of 905); under AC 8% are, and they sit on 02100 at ε 0.06 (5.8% vs 6%, a near-tie no simulation can resolve) and plans near 1% at ε 0.01 |
 | C. Paired McNemar tests | Real: Case A ε 0.05 and Case B ε 0.10 (TPM), Case B ε 0.01 (SAA). The rest are statistically comparable |
-| D. Failure threshold τ = 0.5% and 2% | *Being refreshed for the exact-risk MILP (27 Oct); before it:* same pattern at every τ; optimal costs unchanged |
+| D. Failure threshold τ = 0.5% and 2% | Same pattern at every τ (exact-risk decisions; TPM shares within ±3 points of before); optimal costs unchanged |
 | E. Trial overlap | Trials share training days at large K, so intervals there are somewhat narrow (one sentence in the paper) |
 | F. Conservative SAA (Luedtke & Ahmed 2008; α chosen as in Pagnoncelli, Ahmed & Shapiro 2009) | Claim 5 |
 
