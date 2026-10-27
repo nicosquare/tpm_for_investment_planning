@@ -2,7 +2,8 @@
 
 Meeting note, 25 October 2026; updated 27 October (exact-risk MILP, RTS-24). Figures: `uv run --group notebook python notes/meetings/2026-10-consolidation/make_figures.py`
 (from the repo root; they read frozen results in `data/`). Details: `notebooks/case_a_results.ipynb`,
-`case_b_results.ipynb`, `case_b_ac.ipynb`, `case_b_robustness.ipynb`, `case_b_rts24.ipynb`; runs in `notes/runs.md`.
+`case_b_results.ipynb`, `case_b_ac.ipynb`, `case_b_robustness.ipynb`, `case_b_rts24.ipynb`, `surrogate_baselines.ipynb`;
+runs in `notes/runs.md`.
 
 ## 1. How the method narrative changes
 
@@ -28,6 +29,9 @@ What the paper must state as limits:
 5. **Accuracy near flat boundaries is limited** by the model's error floor (about 0.01 in Case A, 0.014 on RTS-24).
    More components barely lower it; near-ties with the truth remain (Case A ε 0.10), and ε 0.01 on RTS-24 is beyond
    it (the TPM mostly declines).
+6. **A plan-only classifier embedded in the MILP matches or beats the TPM on our cases** (section 7). Claims 1 and 3
+   below hold for any embedded surrogate, not specifically for the TPM; the TPM's generative extra (conditional
+   queries from one fit) is real but less accurate than per-query classifiers. **The paper's positioning is open.**
 
 **RTS-24 replaced G2 as the scale test** (a larger haystack on Garver was not informative). It confirms 2 on a
 24-bus network with 1,536 plans, and it needed two corrections to the TPM pipeline (section 6), which are now part of
@@ -163,9 +167,10 @@ case- and ε-specific, and claim 5 must be stated.** RTS-24 carries claims 1 and
 | **SAA completed** (26 Oct): Case B plain SAA at all ε for 500 and 1,000 days, conservative SAA from 10 to 1,000 days (5 trials from 200) | No figure with missing SAA points | Case B ε 0.10 paired 13 vs 1 → 17 vs 1; against conservative SAA 8 vs 5 (ε 0.10) and 12 vs 44 (ε 0.01) |
 | **Canonical G1-AC campaign**: AC labels for all 96 plans on 1,000 days, 31 trials per size, ε 0.01–0.10 | Test whether AC non-linearities can be hidden in the TPM | Claim 3 |
 | **AC truth extended**: 31 ambiguous plans to 1,000 days; 02100 and 30100 to all 6,938 days | Some verdicts were within the truth's noise | 02100's AC risk 6.1% → 5.8%: the AC window is ε 0.03–0.05 (not 0.06) |
-| **Reviewer-style checks A–F** | Pre-empt the obvious objections | Section 8 |
+| **Reviewer-style checks A–F** | Pre-empt the obvious objections | Section 9 |
 | **Exact-risk check in the TPM MILP** (27 Oct, all cases) | The MILP's piecewise-linear risk errs both ways, so it enforced "risk ≤ ε + up to 0.01" (section 6.1) | Case A, Garver, G1-AC: verdicts within ±3 points (Case A ε 0.05 paired 44 vs 2 → 46 vs 3; Garver ε 0.05 12 vs 10 → 13 vs 10); RTS-24 (w = 0): ε 0.10 safe at 1,000 days 37% → 50% |
 | **RTS-24 trains with joint NLL + 10 × conditional NLL of failure** | Joint MLE alone stalls at an error of 0.021 there; data, capacity and structure ruled out (section 6.2) | RTS-24 error 0.020 → 0.014 at 1,000 days; ε 0.10 safe 50% → 93% |
+| **Discriminative baselines and a stress-query (shift) test** (27 Oct) | Reviewers asked for a discriminative surrogate; the shift test checks the TPM's generative advantage | Section 7: classifiers match or beat the TPM; conditioning works but is less accurate than per-query classifiers |
 | **The same loss probed on Case A and Garver** (not adopted) | Is it a general improvement? | Error −15 to −50% and much cheaper safe decisions, but no safer near ε (it removes the accidental caution of joint MLE); a sensitivity check for the appendix |
 
 ## 6. Two corrections (27 October)
@@ -213,7 +218,54 @@ case- and ε-specific, and claim 5 must be stated.** RTS-24 carries claims 1 and
   removes it. Where plans are sparse that margin cost little, so the canonical campaigns keep joint MLE and the probe
   goes in the appendix. An accurate model with an explicit, tunable margin is the natural follow-up (not done).
 
-## 7. Results
+## 7. Discriminative baselines and stress queries (27 October; `notebooks/surrogate_baselines.ipynb`)
+
+Reviewers asked for a discriminative-surrogate baseline. Two probes, on the campaigns' own training days, decisions =
+cheapest plan with predicted risk ≤ ε (what an exact MILP returns), scored against the frozen truth.
+
+**7.1 Classifier probe.** Plan-only models of P(failure | plan), trained on the TPM's labels (10 trials, 3 sizes per
+case): counting (per-plan failure rate; choosing by it is SAA by enumeration), logistic with pairwise interactions
+(exact MILP: one linear constraint), and a 2 × 32 ReLU network (exact MILP: 64 big-M binaries).
+
+| Risk error vs truth (median) | Counting | Logistic | ReLU net | TPM |
+|---|---|---|---|---|
+| Case A, 2,000 days | 0.004 | 0.009 | 0.005 | 0.011 |
+| Garver, 500 days | 0.008 | 0.016 | 0.007 | 0.023 |
+| RTS-24, 1,000 days (TPM w = 10) | 0.012 | 0.016 | 0.015 | 0.015 |
+
+Decisions follow the accuracy: the TPM is safer only where its caution helps (Case A ε 0.05 with 100 days: 90% vs
+40-60%); at ε 0.01 the classifiers decide and are safe more often (ReLU 60-70% vs TPM 0-80%), at lower cost.
+**Why:** every plan is simulated on every day, so each plan's failure rate is observed directly; the TPM spends most
+of its likelihood on weather and load, which the decision does not need.
+
+**7.2 Shift test: planning for stress days.** P(failure | plan, day in S) ≤ ε for S = high demand (top quartile),
+low wind (bottom quartile), or both; ε 0.05 and 0.10; Garver K 100 / 500, RTS-24 K 100 / 1,000. The TPM answers by
+conditioning one fit (each component's weight times its P(S); same MILP, about 20-40 s); a plan-only classifier must
+be retrained on the S days (about K/4), or take the day's weather as input and be averaged over the S days (its MILP
+would need one copy per day, like SAA). The TPM's P(S) matches the share of S days in its training data.
+
+| Risk error vs the stress truth (median, trials 1-4) | TPM, ignoring S | TPM conditioned | Classifiers on S days | Classifier with weather inputs |
+|---|---|---|---|---|
+| Garver, demand, 500 days | 0.254 | 0.076 | 0.012-0.021 | 0.012 |
+| Garver, both, 500 days | 0.301 | 0.082 | 0.029-0.033 | 0.029 |
+| RTS-24, demand, 1,000 days | 0.269 | 0.071 | 0.032-0.048 | 0.036 |
+| RTS-24, both, 1,000 days | 0.361 | 0.090 | 0.046-0.059 | 0.053 |
+
+Low wind (a mild shift): conditioning does not help (0.03-0.07, as when ignoring S). Decisions: on Garver the
+conditioned TPM is about as safe as the classifiers under high demand (75-88%); on RTS-24 it falls behind under low
+wind and both, and its safe decisions overpay (median +61% vs 0%).
+**Why:** within a mixture component failure and weather are independent, so the TPM's failure–weather dependence
+lives only in which components a day belongs to, and joint MLE does not make it precise.
+
+**7.3 Fix probe.** Training the failure term on the plan *and* the day's weather/load (joint NLL + 10 × NLL(failure |
+plan, day); Garver, 5 trials) explains failures much better (conditional NLL 0.12 vs 0.25-0.30) but does not improve
+the conditioned error (differences −0.01 to +0.04).
+
+**What this means.** A plan-only classifier is a valid, exactly embeddable baseline that matches or beats the TPM
+here; the TPM's ability to answer conditional queries from one fit is real but not an accuracy advantage. Claims 1
+(fixed-size MILP vs SAA) and 3 (learning from any simulator's labels) hold for embedded surrogates in general.
+
+## 8. Results
 
 **Fig. 1 — Case A: share of decisions that truly meet ε.** TPM safer with scarce data at ε 0.05; ε 0.10 is a tie
 (the flattest boundary); ε 0.01 the TPM declines with scarce data and is safer from 500 days. *Reading the bands:*
@@ -285,7 +337,7 @@ median premium; at ε 0.01 it mostly declines.
 In the paper: report ε values whose optimum sits within the truth's interval as ties (decision correct up to the
 truth's precision), as for Case A's 10+70 at ε 0.10 (P 0.1012), or leave them out of the ε sweep.
 
-## 8. Robustness (`notebooks/case_b_robustness.ipynb`)
+## 9. Robustness (`notebooks/case_b_robustness.ipynb`)
 
 | Check | Result |
 |---|---|
@@ -296,8 +348,11 @@ truth's precision), as for Case A's 10+70 at ε 0.10 (P 0.1012), or leave them o
 | E. Trial overlap | Trials share training days at large K, so intervals there are somewhat narrow (one sentence in the paper) |
 | F. Conservative SAA (Luedtke & Ahmed 2008; α chosen as in Pagnoncelli, Ahmed & Shapiro 2009) | Claim 5 |
 
-## 9. Plan
+## 10. Plan
 
+0. **Positioning (to decide, section 7):** (a) the TPM as one tractable probabilistic surrogate, with the classifier
+   baseline reported and the claims framed for embedded surrogates (computation vs SAA, physics from labels); or (b)
+   find a setting where joint modelling is essential (e.g. sampled plans, many queries), with the 10 Nov deadline.
 1. **Garver (G1) is frozen** with the results above (exact-risk MILP); the paper's Case B section uses figs. 2–5 and
    states claim 5.
 2. **RTS-24:** SAA completes (about 1 day); then fig. 6, the solve-time figure and `case_b_rts24.ipynb` are final.
