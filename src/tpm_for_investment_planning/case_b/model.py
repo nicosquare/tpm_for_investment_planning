@@ -123,10 +123,10 @@ def empirical_risk(pool: pd.DataFrame) -> np.ndarray:
 
 
 def model_config(components: int, features: str = "base", uncertainty: str = "daily",
-                 candidates=garver.CANDIDATES) -> CategoricalMixtureConfig:
+                 candidates=garver.CANDIDATES, widths=None) -> CategoricalMixtureConfig:
     assert features == "base" or candidates is garver.CANDIDATES, "the bus-6 feature is G1's"
     categorical = tuple(m + 1 for m in candidates.values()) + (2,) + ((BUS6_LEVELS,) if features == "bus6" else ())
-    first, widths = len(categorical), floors(uncertainty)
+    first, widths = len(categorical), (floors(uncertainty) if widths is None else tuple(widths))
     return CategoricalMixtureConfig(components, tuple(range(first)), categorical,
                                     tuple(range(first, first + len(widths))), widths)
 
@@ -152,11 +152,13 @@ def conditional_risk(model, plans=None, candidates=garver.CANDIDATES) -> np.ndar
 
 def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, policy=TRAINING,
         features: str = "base", selection: str = "mae", uncertainty: str = "daily", candidates=garver.CANDIDATES,
-        panel=None):
+        panel=None, widths=None, conditional_weight=0.0):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation selection error (earliest on ties). The
-    validation risk is per plan of ``panel`` (default: every plan of the candidate set, in configurations() order)."""
+    validation risk is per plan of ``panel`` (default: every plan of the candidate set, in configurations() order).
+    conditional_weight > 0 adds that multiple of the conditional NLL of failure given the plan to the joint NLL
+    (sp-tpm's categorical_mixture_step); the joint term stays whole, so the model remains generative."""
     torch.manual_seed(policy["seed"])
-    model = build_categorical_mixture(model_config(components, features, uncertainty, candidates), device=rows.device)
+    model = build_categorical_mixture(model_config(components, features, uncertainty, candidates, widths), device=rows.device)
     initialize_categorical_mixture(model, rows, seed=policy["seed"], iterations=policy["lloyd_iterations"],
                                    pseudocount=policy["pseudocount"])
     optimizer = torch.optim.Adam(model.parameters(), lr=policy["learning_rate"], betas=policy["betas"],
@@ -181,17 +183,21 @@ def fit(rows: torch.Tensor, validation_risk: np.ndarray, *, components: int, pol
         position += policy["batch_size"]
         optimizer.param_groups[0]["lr"] = cosine_learning_rate(update, policy)
         model.train()
-        categorical_mixture_step(model, optimizer, batch, microbatch=policy["microbatch"],
-                                 gradient_clip_norm=policy["gradient_clip_norm"])
+        scores = categorical_mixture_step(model, optimizer, batch, microbatch=policy["microbatch"],
+                                          gradient_clip_norm=policy["gradient_clip_norm"], conditional_weight=conditional_weight,
+                                          conditioning_indices=tuple(range(len(candidates))), target_index=len(candidates))
         if update % policy["validation_interval"] == 0 or update == policy["updates"]:
             model.eval()
             validate(update)
+            if conditional_weight:
+                history[-1].update(joint_nll=scores["loss"] - conditional_weight * scores["conditional_nll"],
+                                   conditional_nll=scores["conditional_nll"])
     model.load_state_dict(best_state)
     return model, best, history
 
 
 def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128,
-            features: str = "base", selection: str = "mae", uncertainty: str = "daily") -> dict:
+            features: str = "base", selection: str = "mae", uncertainty: str = "daily", conditional_weight: float = 0.0) -> dict:
     """Fit on DAYS days of a training pool; writes risk.csv, fit.json and model.pt into OUT."""
     out = Path(out)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -199,7 +205,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     rows = rows_tensor(train, training_days(train, days, trial), features).to(device)
     started = time.perf_counter()
     model, best, history = fit(rows, empirical_risk(load_pool(val_dir, uncertainty=uncertainty)), components=components,
-                               features=features, selection=selection, uncertainty=uncertainty)
+                               features=features, selection=selection, uncertainty=uncertainty, conditional_weight=conditional_weight)
     seconds = time.perf_counter() - started
     out.mkdir(parents=True, exist_ok=True)
     configs = garver.configurations()
@@ -207,7 +213,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
                  ).to_csv(out / "risk.csv", index=False)
     torch.save(model.state_dict(), out / "model.pt")
     meta = dict(train_dir=str(train_dir), val_dir=str(val_dir), days=days, rows=len(rows), trial=trial,
-                components=components, features=features, selection=selection, uncertainty=uncertainty, device=device,
+                components=components, conditional_weight=conditional_weight, features=features, selection=selection, uncertainty=uncertainty, device=device,
                 fit_seconds=seconds, selected=best, history=history)
     (out / "fit.json").write_text(json.dumps(meta, indent=1))
     return meta

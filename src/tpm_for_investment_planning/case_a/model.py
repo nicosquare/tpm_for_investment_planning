@@ -170,9 +170,11 @@ def cosine_learning_rate(update: int, policy: dict) -> float:
     )
 
 
-def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", floor_scale=1.0, selection="mae"):
+def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertainty="daily", floor_scale=1.0, selection="mae",
+        conditional_weight=0.0):
     """Joint-MLE fit; keeps the checkpoint with the lowest validation ``selection`` error (``selection_error``; earliest
-    on ties). ``validation_mae`` is recorded in every case."""
+    on ties). ``validation_mae`` is recorded in every case. ``conditional_weight`` > 0 adds that multiple of the
+    conditional NLL of the event given the design to the joint NLL (sp-tpm's categorical_mixture_step)."""
     torch.manual_seed(policy["seed"])
     model = build_categorical_mixture(model_config(components, shape, uncertainty, floor_scale), device=rows.device)
     initialize_categorical_mixture(
@@ -203,7 +205,8 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertaint
         optimizer.param_groups[0]["lr"] = cosine_learning_rate(update, policy)
         model.train()
         categorical_mixture_step(
-            model, optimizer, batch, microbatch=policy["microbatch"], gradient_clip_norm=policy["gradient_clip_norm"]
+            model, optimizer, batch, microbatch=policy["microbatch"], gradient_clip_norm=policy["gradient_clip_norm"],
+            conditional_weight=conditional_weight, conditioning_indices=(BATTERY, SOLAR), target_index=EVENT,
         )
         if update % policy["validation_interval"] == 0 or update == policy["updates"]:
             model.eval()
@@ -213,7 +216,7 @@ def fit(rows, validation_risk, *, components, shape, policy=TRAINING, uncertaint
 
 
 def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int = 128, uncertainty: str = "daily",
-            policy=TRAINING, floor_scale: float = 1.0, selection: str = "mae") -> None:
+            policy=TRAINING, floor_scale: float = 1.0, selection: str = "mae", conditional_weight: float = 0.0) -> None:
     """Fit on DAYS days of a training pool (trial 0: first days; t > 0: seeded draw), select on a validation pool.
 
     Writes risk.csv (per-configuration P(y=1 | x)), fit.json (selected checkpoint,
@@ -228,7 +231,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
     started = time.perf_counter()
     model, best, history = fit(
         rows.to(device), empirical_risk(val_rows, shape), components=components, shape=shape, uncertainty=uncertainty,
-        policy=policy, floor_scale=floor_scale, selection=selection,
+        policy=policy, floor_scale=floor_scale, selection=selection, conditional_weight=conditional_weight,
     )
     seconds = time.perf_counter() - started
 
@@ -243,6 +246,7 @@ def fit_run(train_dir, val_dir, days: int, out, trial: int = 0, components: int 
         json.dumps(
             dict(train_dir=train_dir, val_dir=val_dir, days=days, rows=len(rows), trial=trial,
                  components=components, uncertainty=uncertainty, floor_scale=floor_scale, selection=selection,
+                 conditional_weight=conditional_weight,
                  learning_rate=policy["learning_rate"], device=device, fit_seconds=seconds, selected=best, history=history),
             indent=1,
         )

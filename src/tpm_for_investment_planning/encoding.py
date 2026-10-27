@@ -182,3 +182,46 @@ def group_cut_callback(selectors, oracle_records, eps: float):
         stats["excluded_orders"] += certificate["cartesian_size"]
 
     return callback, stats
+
+
+# The PWL log-ratio errs both ways (log(pwl / exact) within about +-0.17 with 9 points, 26 Oct): attached at eps it
+# accepts plans whose exact model risk exceeds eps and rejects some below it. The MILP therefore attaches it at
+# eps * exp(PWL_MARGIN), above every over-estimate, and exact_cut_callback enforces the exact risk <= eps.
+PWL_MARGIN = 0.25  # shortcut: fixed, checked on Case A, Garver and RTS-24 fits (largest over-estimate 0.12); on a new
+# instance take the max of instance_bound over its plans for a guarantee
+
+
+def exact_cut_callback(selectors, exact_risk, eps: float):
+    """Gurobi callback: a lazy cut on every incumbent whose exact model risk exceeds eps, so the returned plan meets eps
+    under the model itself, not only under its PWL encoding (needs ``Params.LazyConstraints = 1``). The cut excludes
+    the largest Cartesian group around the incumbent whose plans all exceed eps exactly (sp-tpm's
+    CategoricalGroupSeparator with the exact risk as oracle), as group_cut_callback does for the PWL risk.
+    ``exact_risk(orders)``: the model's P(failure | plan) for an (n x decisions) array of category indices."""
+    import math
+
+    import gurobipy as gp
+    from tpm.categorical_gurobi import CategoricalGroupSeparator
+
+    separator = CategoricalGroupSeparator(lambda orders: np.log(exact_risk(np.asarray(orders))), [list(range(len(z))) for z in selectors],
+                                          lambda orders: np.ones(len(orders), dtype=bool), math.log(eps))
+    stats = dict(incumbents=0, cuts=0, excluded_orders=0)
+
+    def callback(model, where):
+        if where != gp.GRB.Callback.MIPSOL:
+            return
+        orders = tuple(int(np.argmax(model.cbGetSolution(z))) for z in selectors)
+        stats["incumbents"] += 1
+        certificate = separator.certify(orders)  # None when the incumbent meets eps exactly
+        if certificate is None:
+            return
+        model.cbLazy(gp.quicksum(z[q] for z, group in zip(selectors, certificate["groups"]) for q in group) <= len(selectors) - 1)
+        stats["cuts"] += 1
+        stats["excluded_orders"] += certificate["cartesian_size"]
+
+    return callback, stats
+
+
+def callbacks(*pairs):
+    """One Gurobi callback running every (callback, stats) pair given (None entries skipped), and their stats."""
+    active = [p for p in pairs if p is not None]
+    return (lambda model, where: [cb(model, where) for cb, _ in active]), [s for _, s in active]

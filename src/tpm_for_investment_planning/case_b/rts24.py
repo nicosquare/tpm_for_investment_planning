@@ -145,3 +145,73 @@ def run_pool(out, seed: int, chunks, *, size: int = 64, workers: int = 10, shard
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
         for done in pool.map(_pool_job, *zip(*jobs)):
             print(done, flush=True)
+
+
+# TPM uncertainty columns: 6-hour blocks of mean wind and solar availability and system demand (MWh); widths are the
+# continuous columns' floors, about 1% of each column's range (demand blocks are about 10-50 GWh)
+WIDTHS = (0.01,) * 8 + (300.0,) * 4
+
+
+def day_summaries(seed: int, chunk: int):
+    """u0 ... u11 per weather day of a chunk: 4 blocks each of wind, solar (mean p.u.) and system demand (MWh)."""
+    import numpy as np
+    import pandas as pd
+    if (seed, chunk) not in _SUMMARIES:
+        dates, loads, avail = day_inputs(transition(), seed, chunk)
+        blocks = lambda x: x.reshape(len(x), 4, 6)
+        values = np.column_stack([blocks(avail["wind"]).mean(axis=2), blocks(avail["solar"]).mean(axis=2),
+                                  blocks(sum(loads.values())).sum(axis=2)])
+        _SUMMARIES[seed, chunk] = pd.DataFrame(values, index=dates, columns=[f"u{i}" for i in range(values.shape[1])])
+    return _SUMMARIES[seed, chunk]
+
+
+_SUMMARIES: dict = {}
+
+
+def load_pool(pool):
+    """All (day, plan) rows of a full-coverage pool, with the failure label and the day's uncertainty columns."""
+    import pandas as pd
+    from pathlib import Path
+    from . import garver
+    frames = []
+    for chunk_dir in sorted(Path(pool).glob("seed-*/chunk-*")):
+        seed, chunk = int(chunk_dir.parent.name[5:]), int(chunk_dir.name[6:])
+        frame = pd.concat(pd.read_parquet(f) for f in sorted(chunk_dir.glob("batch-*.parquet")))
+        u = day_summaries(seed, chunk).loc[frame.date]
+        frames.append(frame.assign(day=list(zip(frame.seed, frame.date)), **{c: u[c].to_numpy() for c in u.columns}))
+    rows = pd.concat(frames, ignore_index=True)
+    rows["failure"] = (rows.shed_ratio > garver.TAU).astype(float)
+    return rows
+
+
+def empirical_risk(rows):
+    """Failure frequency per plan, in configurations(CANDIDATES) order."""
+    from . import garver
+    return rows.groupby("config_index").failure.mean().reindex(range(len(garver.configurations(CANDIDATES)))).to_numpy()
+
+
+def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, components: int = 128, conditional_weight: float = 0.0) -> dict:
+    """TPM on DAYS days of the training pool (trial 0: the first days, t: a seed-t draw), checkpoint chosen on the
+    validation pool's per-plan failure rate; writes model.pt, risk.csv, fit.json (instance "rts24")."""
+    import json, time
+    from pathlib import Path
+    import pandas as pd
+    import torch
+    from . import garver, model
+    out = Path(out)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    train = load_pool(train_pool)
+    rows = model.rows_tensor(train, model.training_days(train, days, trial), candidates=CANDIDATES).to(device)
+    started = time.perf_counter()
+    fitted, best, history = model.fit(rows, empirical_risk(load_pool(val_pool)), components=components, uncertainty="6h",
+                                      candidates=CANDIDATES, widths=WIDTHS, conditional_weight=conditional_weight)
+    out.mkdir(parents=True, exist_ok=True)
+    plans = garver.configurations(CANDIDATES)
+    pd.DataFrame([{**p, "config_index": k, "tpm_p": r} for k, (p, r) in enumerate(zip(plans, model.conditional_risk(fitted, None, CANDIDATES)))]
+                 ).to_csv(out / "risk.csv", index=False)
+    torch.save(fitted.state_dict(), out / "model.pt")
+    meta = dict(instance="rts24", train_pool=str(train_pool), val_pool=str(val_pool), days=days, rows=len(rows), trial=trial,
+                components=components, conditional_weight=conditional_weight, features="base", uncertainty="6h", widths=list(WIDTHS), device=device,
+                fit_seconds=time.perf_counter() - started, selected=best, history=history)
+    (out / "fit.json").write_text(json.dumps(meta, indent=1))
+    return meta

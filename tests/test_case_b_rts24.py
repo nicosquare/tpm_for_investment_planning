@@ -47,3 +47,20 @@ def test_pool_covers_every_plan_and_matches_the_dispatch(tmp_path):
     plan = garver.configurations(net.candidates)[2]
     expected = network.shed_ratio(net, plan, {b: v[:4] for b, v in loads.items()}, {k: v[:4] for k, v in avail.items()})
     assert np.allclose(frame[frame.config_index == 2].shed_ratio.to_numpy(), expected)
+
+
+def test_rts24_saa_milp_matches_brute_force():
+    import pytest
+    pytest.importorskip("gurobipy")
+    from tpm_for_investment_planning.case_b import garver, saa
+    net = rts24.transition()
+    dates, loads, avail = rts24.day_inputs(net, 10, 0)
+    none = network.shed_ratio(net, {}, loads, avail)  # days the plan matters on: fail unexpanded, not when all is built
+    full = network.shed_ratio(net, net.candidates, loads, avail)
+    pick = np.flatnonzero((none > 0.01) & (full <= 0.01))[:2]
+    loads, avail = {b: v[pick] for b, v in loads.items()}, {k: v[pick] for k, v in avail.items()}
+    result = saa.solve(loads, None, 0.5, threads=4, net=net, availability=avail)  # at most one failure day of two
+    fails = {i: int((network.shed_ratio(net, p, loads, avail) > 0.01).sum()) for i, p in enumerate(garver.configurations(net.candidates))}
+    plans = garver.configurations(net.candidates)
+    assert result["status"] == 2 and np.isclose(result["cost"], min(net.cost(plans[i]) for i, f in fails.items() if f <= 1))
+    assert fails[plans.index(result["plan"])] == result["failures"] <= 1  # the tie-break makes failures the true count
