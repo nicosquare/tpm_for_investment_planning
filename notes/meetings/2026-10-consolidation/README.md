@@ -1,8 +1,8 @@
 # Consolidation: what the campaigns now show, and what goes in the paper
 
-Meeting note, 25 October 2026. Figures: `uv run --group notebook python notes/meetings/2026-10-consolidation/make_figures.py`
+Meeting note, 25 October 2026; updated 27 October (exact-risk MILP, RTS-24). Figures: `uv run --group notebook python notes/meetings/2026-10-consolidation/make_figures.py`
 (from the repo root; they read frozen results in `data/`). Details: `notebooks/case_a_results.ipynb`,
-`case_b_results.ipynb`, `case_b_ac.ipynb`, `case_b_robustness.ipynb`; runs in `notes/runs.md`.
+`case_b_results.ipynb`, `case_b_ac.ipynb`, `case_b_robustness.ipynb`, `case_b_rts24.ipynb`; runs in `notes/runs.md`.
 
 ## 1. How the method narrative changes
 
@@ -11,25 +11,27 @@ data. **The results no longer support "safer than SAA" as the headline.** They s
 
 > **The TPM turns a simulator into a tractable, fixed-size chance constraint. Its decision quality matches strong
 > sampling baselines where those still work, and it remains usable where they do not: with more data, with more
-> complex physics, and (G2) with larger design spaces.**
+> complex physics, and on a larger network with many plans (RTS-24).**
 
 What holds:
 1. **Simulation is separated from optimization.** The simulator can be anything (DC or AC power flow, a battery
    controller); the TPM learns from its labels and the MILP never sees the physics. G1-AC shows it: SAA cannot embed
    AC, and TPM-AC is safe exactly where AC changes the answer.
 2. **The optimization does not grow with data.** Fixed MILP size, seconds with the group cuts, at any number of
-   scenario days; SAA grows with them and stops solving from about 200-500 days on Garver.
+   scenario days; SAA grows with them and stops solving from about 200-500 days on Garver, from 100 days on RTS-24.
 3. **Decision quality is comparable to SAA, not better.** Real wins with scarce data in specific cases (Case A
    ε 0.05, Case B ε 0.10, against plain SAA), but a conservative SAA matches or beats the TPM where SAA solves.
 
 What the paper must state as limits:
 4. **The TPM is conservative by construction:** it declines, or overpays when it decides (amber in figs. 1b, 5). It
    buys safety with cost, most at small ε and with little data.
-5. **Accuracy near flat boundaries is limited** by the model's error floor (about 0.01). More components lower it, but
-   near-ties with the truth remain (Case A ε 0.10).
+5. **Accuracy near flat boundaries is limited** by the model's error floor (about 0.01 in Case A, 0.014 on RTS-24).
+   More components barely lower it; near-ties with the truth remain (Case A ε 0.10), and ε 0.01 on RTS-24 is beyond
+   it (the TPM mostly declines).
 
-**This makes G2 the decisive experiment:** Garver can show 1-3 only at small scale; G2 must show 2 where enumeration
-and SAA truly fail.
+**RTS-24 replaced G2 as the scale test** (a larger haystack on Garver was not informative). It confirms 2 on a
+24-bus network with 1,536 plans, and it needed two corrections to the TPM pipeline (section 6), which are now part of
+the method.
 
 ## 2. The problems and the methods
 
@@ -55,7 +57,16 @@ drawn from a simulator; the methods differ only in how they turn the chance cons
 | Failure day | DC dispatch with redispatch and shedding as last resort (in G1-AC: AC power flow); shed energy > τ = 1% of the day's demand |
 | Optima (reference) | ε 0.10 and 0.05: cost 80 (02100, i.e. 2× 2-6 + 3-5); ε 0.01: cost 110 (three plans tie) |
 
-### The three methods (both cases)
+### Case B at scale: IEEE RTS-24 (computational argument on a larger network)
+
+| Item | Definition |
+|---|---|
+| Decision | 10 candidate projects on PYPOWER's RTS-24 with Fang & Hill's (2003) expansion data (9 yes/no, 9-12 up to 2 circuits), **1,536 plans**; cost per circuit from Fang & Hill (10⁴ US$) |
+| Day | Fang & Hill's ×3 scenario in a *transition* variant: the south (buses 1-10) retires 40% of its thermal for a 1,642 MW solar hub at bus 2, the north 10% for a 1,633 MW wind hub at bus 21; Husum wind and irradiance, per-bus loads |
+| Failure day | DC dispatch with shedding as last resort; shed energy > τ = 1% of the day's demand |
+| Optima (truth) | ε 0.10: 120; ε 0.05: 170; ε 0.01: 322. Dense: 276, 148 and 123 plans have a true risk within ±0.01 of ε 0.10, 0.05, 0.01 |
+
+### The three methods (all cases)
 
 - **TPM.** A mixture of C = 128 components fitted by maximum likelihood on rows (design, the day's uncertainty in four
   6-hour blocks: GHI and load in Case A, wind and demand in Case B, failure label). Every training day is simulated
@@ -68,6 +79,8 @@ drawn from a simulator; the methods differ only in how they turn the chance cons
   operation (Case A: the controller's equations as Gurobi general constraints; Case B: DC power flow with big-M
   constraints on the candidate circuits) and a binary z_k "day k may fail"; at most ⌊εK⌋ days may fail. Its size grows
   with K. Case B tie-break: among equal-cost plans, the fewest sampled failure days, then the least shed energy.
+- **Since 27 Oct (section 6):** the TPM MILP checks every candidate plan's exact model risk against ε, in every case;
+  RTS-24 trains on joint NLL + 10 × the conditional NLL of failure given the plan (Case A and Garver: joint NLL only).
 - **Conservative SAA** (Case B only; Luedtke & Ahmed 2008, with α chosen as in Pagnoncelli, Ahmed & Shapiro 2009).
   SAA solved at the stricter levels α ∈ {ε/4, ε/2, ε}; each resulting plan is simulated on K further, independent
   days, and the cheapest whose failure rate there is ≤ ε is kept (none passes: no decision). It is the literature's
@@ -114,18 +127,30 @@ with seed t. TPM, SAA and conservative SAA of the same (K, trial) use **the same
 | SAA-DC | the Case B SAA decisions (ε 0.01, 0.05, 0.10 only) scored under AC; SAA cannot embed AC |
 | AC truth | 200 days for most plans (57); 1,000–2,000 days for the 37 near some ε; all 6,938 days for 02100 and 30100 |
 
+### Case B at scale (RTS-24)
+
+| Item | Condition |
+|---|---|
+| Training pool | 2,000 weather days with one load draw (seed 10), every day under all 1,536 plans |
+| Training sizes K | 10, 20, 50, 100, 200, 500, 1,000 days |
+| TPM | 30 trials per K; C = 128, w = 10 (the w = 0 campaign is kept as the ablation) |
+| SAA, conservative SAA | 10 trials per K up to 100 days, 5 from 200; 1-hour limit (still completing: 137 of 165 jobs on 27 Oct) |
+| Validation pool | 2,000 days with another load draw (seed 20), all plans: TPM checkpoint; conservative SAA's validation days |
+| Truth | all 6,938 days (load draw 0), all 1,536 plans |
+
 ## 4. The claims, in one page
 
 | # | Claim for the paper | Evidence | Limit |
 |---|---|---|---|
-| 1 | **The TPM's MILP does not grow with data; SAA's does, until it stops solving.** | Case A: SAA 1.5 s at 50 days → about 37 min at 2,000 (3 of 15 at the 1-hour limit); Case B: SAA 2 s → 47 min at 200 days, every solve at the limit from 500. The TPM MILP has a fixed size and solves in 2–7 s at every size with cuts (fig. 3). | SAA is a single monolithic MILP; decomposition would push its limit (stated, not tested). |
-| 2 | **With scarce data the TPM's decisions are safer than plain SAA's where the boundary is clear.** | Paired on the same days: Case A ε 0.05, 44 vs 2 trials (p < 0.0001); Case B ε 0.10, 17 vs 1 (p = 0.0001) (figs. 1, 2). | Not a general advantage: Case A ε 0.10 is a tie (flat boundary), and SAA catches up with ≥ 1,000 days. |
+| 1 | **The TPM's MILP does not grow with data; SAA's does, until it stops solving.** | Case A: SAA 1.5 s at 50 days → about 37 min at 2,000 (3 of 15 at the 1-hour limit); Case B: SAA 2 s → 47 min at 200 days, every solve at the limit from 500; RTS-24: SAA 18 s at 10 days → the 1-hour limit at 100. The TPM MILP has a fixed size: 2–25 s (Garver), about 30 s median (RTS-24) at every K (fig. 3). | SAA is a single monolithic MILP; decomposition would push its limit (stated, not tested). |
+| 2 | **With scarce data the TPM's decisions are safer than plain SAA's where the boundary is clear.** | Paired on the same days: Case A ε 0.05, 46 vs 3 trials (p < 0.0001); Case B ε 0.10, 17 vs 1 (p = 0.0001) (figs. 1, 2). | Not a general advantage: Case A ε 0.10 is a tie (flat boundary), and SAA catches up with ≥ 1,000 days. |
 | 3 | **The TPM hides physics SAA cannot embed.** Trained on AC labels, it is safe where AC changes the answer; plans made with DC physics are not. | Garver under AC: for ε 0.03–0.05, TPM-AC 55–100% safe from 50 days, TPM-DC down to 3–13% and SAA-DC ≤ 40% (figs. 4, 5). | Only where AC changes the answer (ε between the DC and AC risk of the DC optimum, 2.5–5.8%). At ε ≤ 0.02 TPM-AC is data-limited. |
 | 4 | **At very small ε the TPM is cautious.** It declines when its model cannot certify a plan, and its decisions are then safe. | Case B ε 0.01: among trials where both decide, 12 vs 0; counting no decision as not safe, SAA is ahead (45 vs 17). | With little data it often finds no plan; with more data its premium shrinks (+3% at 1,000 days). |
 | 5 | **Honest statement:** against a conservative SAA (the literature's fix), the TPM has no statistical edge on Garver where SAA solves. | ε 0.10, 8 vs 5 (p = 0.58); ε 0.01 conservative SAA is safer, 44 vs 12, at about 10% cost premium vs the TPM's 30% (fig. 2). | It uses twice the data (training + validation sample). From 500 days its solves stop at the 1-hour limit like plain SAA's (no plan in 40-60% of trials at 1,000 days). |
+| 6 | **At scale the TPM keeps its accuracy with a failure-weighted loss.** On RTS-24 its decisions are mostly safe at almost no cost premium, where SAA can no longer be solved. | ε 0.05 / 0.10: 87–93% of TPM decisions truly safe from 500 days, median premium 0% (joint MLE only: 50–90%) (fig. 6). | ε 0.01: the TPM mostly declines (its error, 0.014, exceeds the margin to certify a plan near 1%). At 100–200 days conservative SAA is safer at ε 0.10 (90–100% vs 50–70%), while it still solves. |
 
 **So the paper's argument on Garver rests on claims 1 and 3 (computation and representation); claim 2 is real but
-case- and ε-specific, and claim 5 must be stated.** G2 then tests claim 1 where enumeration and SAA truly fail.
+case- and ε-specific, and claim 5 must be stated.** RTS-24 carries claims 1 and 6 to a larger network.
 
 ## 5. What changed since the Garver meeting, and why
 
@@ -138,9 +163,57 @@ case- and ε-specific, and claim 5 must be stated.** G2 then tests claim 1 where
 | **SAA completed** (26 Oct): Case B plain SAA at all ε for 500 and 1,000 days, conservative SAA from 10 to 1,000 days (5 trials from 200) | No figure with missing SAA points | Case B ε 0.10 paired 13 vs 1 → 17 vs 1; against conservative SAA 8 vs 5 (ε 0.10) and 12 vs 44 (ε 0.01) |
 | **Canonical G1-AC campaign**: AC labels for all 96 plans on 1,000 days, 31 trials per size, ε 0.01–0.10 | Test whether AC non-linearities can be hidden in the TPM | Claim 3 |
 | **AC truth extended**: 31 ambiguous plans to 1,000 days; 02100 and 30100 to all 6,938 days | Some verdicts were within the truth's noise | 02100's AC risk 6.1% → 5.8%: the AC window is ε 0.03–0.05 (not 0.06) |
-| **Reviewer-style checks A–F** | Pre-empt the obvious objections | Section 7 |
+| **Reviewer-style checks A–F** | Pre-empt the obvious objections | Section 8 |
+| **Exact-risk check in the TPM MILP** (27 Oct, all cases) | The MILP's piecewise-linear risk errs both ways, so it enforced "risk ≤ ε + up to 0.01" (section 6.1) | Case A, Garver, G1-AC: verdicts within ±3 points (Case A ε 0.05 paired 44 vs 2 → 46 vs 3; Garver ε 0.05 12 vs 10 → 13 vs 10); RTS-24 (w = 0): ε 0.10 safe at 1,000 days 37% → 50% |
+| **RTS-24 trains with joint NLL + 10 × conditional NLL of failure** | Joint MLE alone stalls at an error of 0.021 there; data, capacity and structure ruled out (section 6.2) | RTS-24 error 0.020 → 0.014 at 1,000 days; ε 0.10 safe 50% → 93% |
+| **The same loss probed on Case A and Garver** (not adopted) | Is it a general improvement? | Error −15 to −50% and much cheaper safe decisions, but no safer near ε (it removes the accidental caution of joint MLE); a sensitivity check for the appendix |
 
-## 6. Results
+## 6. Two corrections (27 October)
+
+### 6.1 The MILP now enforces ε exactly (all cases)
+
+- **What was wrong.** The TPM's risk is a ratio of two mixtures; sp-tpm encodes it in the MILP with piecewise-linear
+  exp/log curves (9 points). That approximation errs both ways, up to about ±17% of the risk. The MILP enforced
+  "approximate risk ≤ ε", so it accepted plans whose model risk was up to 0.01 above ε, cheaper and riskier than the
+  model's own choice, and rejected some plans below ε. Using an approximation was expected; that its error silently
+  moves ε was not checked.
+- **Where it mattered.** Where many plans sit near ε: Case A (101 of 419 decisions above ε under the model), RTS-24
+  (128 of 446); rarely on Garver (6 of 529).
+- **Fix.** The approximation is attached at ε · e^0.25 (above its largest over-estimate, so no plan the model accepts is
+  cut off), and every plan the MILP finds is checked against the model's exact risk; if it exceeds ε, a lazy cut removes
+  it and every neighbouring plan above ε. The MILP now returns the model's own decision (equal to enumeration on all
+  cases); solves take a little longer (Garver 2–25 s, RTS-24 about 30 s median).
+- **Effect.** All canonical TPM MILPs were re-solved. Case A, Garver and G1-AC verdicts move by at most 3 points and
+  every claim stands; on RTS-24 the safe share rises clearly (w = 0, ε 0.10 at 500 days: 47% → 70%).
+
+### 6.2 Why RTS-24 trains with a failure-weighted loss, and Case A and Garver do not
+
+- **Density.** Garver's 96 plans sit in a few separated risk levels: an error of 0.02 rarely changes the cheapest safe
+  plan. RTS-24 has 1,536 plans, 123–276 of them within ±0.01 of each ε: the same error picks a wrong neighbour.
+- **Diagnosis.** With joint MLE (the loss of Case A and Garver) the RTS-24 error stalled at 0.021 (1,000-day trials):
+
+  | Change | Error vs truth |
+  |---|---|
+  | none (C = 128, joint MLE) | 0.021 |
+  | more data (500 → 1,000 days) | flat |
+  | C = 256 / 512 | 0.019 / 0.018 (MILP up to 10 min) |
+  | LearnSPN structures | 0.039 (they ignore the plan) |
+  | **joint NLL + w × conditional NLL**, w = 1 / 10 / 100 | 0.019 / **0.013** / 0.010 |
+
+  Every joint-MLE model was most accurate around update 150 and then drifted: the likelihood is dominated by the
+  12 weather and load columns, and the failure label is a small part of it.
+- **The loss.** Joint NLL + w × (NLL of failure given the plan), now in sp-tpm (`categorical_mixture_step`). The joint
+  term stays whole, so the model stays generative: its joint NLL on validation days is not worse (33.89 at w = 0,
+  33.44 at w = 10). w = 10 makes the failure term about a tenth of the loss; w = 100 (about half) is the boundary with a
+  classifier and was not adopted. Literature: hybrid generative/discriminative training (Bouchard & Triggs 2004;
+  Peharz et al. 2019 for RAT-SPNs).
+- **Why not on Case A and Garver.** A probe (10 trials, 3 sizes each) with w = 10: the error falls by 15–50% and the
+  safe decisions become much cheaper (Case A ε 0.01 premium 26% → 9%, Garver ε 0.05 19% → 0%), but they are not safer
+  near ε. With joint MLE the model over-estimated risk, and that acted as a hidden safety margin; the weighted loss
+  removes it. Where plans are sparse that margin cost little, so the canonical campaigns keep joint MLE and the probe
+  goes in the appendix. An accurate model with an explicit, tunable margin is the natural follow-up (not done).
+
+## 7. Results
 
 **Fig. 1 — Case A: share of decisions that truly meet ε.** TPM safer with scarce data at ε 0.05; ε 0.10 is a tie
 (the flattest boundary); ε 0.01 the TPM declines with scarce data and is safer from 500 days. *Reading the bands:*
@@ -167,8 +240,10 @@ at 100%. Hollow markers: 5 trials.
 ![Case B safety](case_b_safety.png)
 
 **Fig. 3 — Solve time vs data.** The SAA MILP grows with the number of scenario days until the 1-hour limit; the TPM
-MILP's size is fixed (dashed: with the group cuts). Same limits in both cases: SAA 1 hour on 9 threads, TPM 10 minutes
-on 3 threads. In Case A, SAA reaches about 37 min at 2,000 days; in Case B it hits the limit from 500 days.
+MILP's size is fixed (solid: the canonical solves with group cuts and the exact-risk check; dotted: the original
+solves without either). Same limits everywhere: SAA 1 hour on 9 threads, TPM 10 minutes on 3 threads. In Case A, SAA
+reaches about 37 min at 2,000 days; on Garver it hits the limit from 500 days, on RTS-24 from 100 days, while the TPM
+stays at about 5 s (Case A), 20 s (Garver) and 30 s (RTS-24).
 
 ![Solve time](solve_time.png)
 
@@ -192,6 +267,13 @@ window; outside it the comparison says only that both models agree.
 
 ![AC outcomes](ac_outcomes.png)
 
+**Fig. 6 — RTS-24: share of decisions that truly meet ε.** TPM with the failure-weighted loss (solid) and with joint
+MLE only (dotted), plain and conservative SAA (hollow: 10 trials up to 100 days, 5 beyond; SAA still completing).
+Shaded: the median SAA solve is at the 1-hour limit. At ε 0.05 and 0.10 the TPM reaches 87–93% from 500 days at no
+median premium; at ε 0.01 it mostly declines.
+
+![RTS-24 safety](rts24_safety.png)
+
 **Why ε 0.06 is a near-tie, not a failure.** Two things meet there, neither from the methods:
 - **a cheap plan sits right at that ε:** Garver's plans come in discrete cost levels, and the cheapest one that could
   meet ε 0.06 is 02100, with AC risk about 5.8%, 0.2 points below ε. Any reasonable method picks it, and its verdict
@@ -203,7 +285,7 @@ window; outside it the comparison says only that both models agree.
 In the paper: report ε values whose optimum sits within the truth's interval as ties (decision correct up to the
 truth's precision), as for Case A's 10+70 at ε 0.10 (P 0.1012), or leave them out of the ε sweep.
 
-## 7. Robustness (`notebooks/case_b_robustness.ipynb`)
+## 8. Robustness (`notebooks/case_b_robustness.ipynb`)
 
 | Check | Result |
 |---|---|
@@ -214,10 +296,13 @@ truth's precision), as for Case A's 10+70 at ε 0.10 (P 0.1012), or leave them o
 | E. Trial overlap | Trials share training days at large K, so intervals there are somewhat narrow (one sentence in the paper) |
 | F. Conservative SAA (Luedtke & Ahmed 2008; α chosen as in Pagnoncelli, Ahmed & Shapiro 2009) | Claim 5 |
 
-## 8. Plan
+## 9. Plan
 
-1. **Freeze Garver (G1)** with the results above; the paper's Case B section uses figs. 2–5 and states claim 5.
-2. **G2** (design in PR #27, decisions pending): Garver with a non-enumerable candidate set, where claim 1 is tested
-   at scale. **Conservative SAA is the SAA baseline there.**
-3. **Still open from the plan:** shifted-distribution test, discriminative-surrogate baseline (run or argue), theory,
+1. **Garver (G1) is frozen** with the results above (exact-risk MILP); the paper's Case B section uses figs. 2–5 and
+   states claim 5.
+2. **RTS-24:** SAA completes (about 1 day); then fig. 6, the solve-time figure and `case_b_rts24.ipynb` are final.
+   To discuss: ε 0.01 on RTS-24 as a stated limit (recommended) vs w = 100 or an explicit margin.
+3. **Method section:** the exact-risk check (all cases) and the failure-weighted loss (RTS-24, with the Case A /
+   Garver probe as sensitivity).
+4. **Still open from the plan:** shifted-distribution test, discriminative-surrogate baseline (run or argue), theory,
    and the paper text (claims as in section 1).
