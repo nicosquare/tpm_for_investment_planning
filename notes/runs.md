@@ -6,6 +6,12 @@ their interpretation belong in `notes/case_a_instance.md` and
 `notes/case_b_instance.md`; this note is about running things. Last update:
 21 Oct 2026.
 
+**Since 28 Oct 2026 the scripts live in the tracked `experiments/` folder** (one pipeline per case plus its studies;
+`experiments/README.md`), no longer in `data/`. The script paths in the tables below are where each run was launched
+from at the time; the pipelines reproduce the canonical outputs (checked byte for byte on 28 Oct: every evaluation and
+score file, conservative SAA, truth summaries, robustness checks A, B and D). Exploratory scripts are in
+`experiments/archive/`.
+
 ## Conventions on srv-01
 
 - **10 cores per job.** Launch every long run as
