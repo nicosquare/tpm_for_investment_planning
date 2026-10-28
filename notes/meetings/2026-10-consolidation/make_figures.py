@@ -26,11 +26,12 @@ def safe(path):
     return e.assign(safe=e.feasible.fillna(False).astype(bool))
 
 
-def share_panel(ax, frame, method, color, marker, label):
+def share_panel(ax, frame, method, color, marker, label, ls="-", band=True):
     g = frame[frame.method == method].groupby("days").safe.agg(["sum", "size"])
     lo, hi = zip(*(wilson(int(k), int(n)) for k, n in zip(g["sum"], g["size"])))
-    ax.fill_between(g.index, lo, hi, color=color, alpha=0.12, lw=0)
-    ax.plot(g.index, g["sum"] / g["size"], color=color, marker=marker, label=label)
+    if band:
+        ax.fill_between(g.index, lo, hi, color=color, alpha=0.12, lw=0)
+    ax.plot(g.index, g["sum"] / g["size"], color=color, marker=marker, ls=ls, label=label)
     few = g["size"] < 30  # hollow: sizes with only 5 trials, where the band is wide
     ax.plot(g.index[few], (g["sum"] / g["size"])[few], ls="", marker=marker, color=color, mfc="white", mew=1.5)
 
@@ -54,25 +55,51 @@ def safety(path, extra, name, title, days, limit_from=None):
     fig.tight_layout(rect=(0, 0, 1, 0.93)); fig.savefig(OUT / name, bbox_inches="tight"); plt.close(fig)
 
 
+def rts24_safety():
+    root = DATA / "case_b/rts24"
+    s = pd.concat([pd.read_csv(root / "campaign-w10/scores.csv"),
+                   pd.read_csv(root / "campaign/scores.csv").query("method == 'tpm'").assign(method="tpm-w0")])
+    days = [10, 20, 50, 100, 200, 500, 1000]
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.5), sharey=True)
+    for ax, eps in zip(axes, EPS):
+        f = s[np.isclose(s.eps, eps)]
+        share_panel(ax, f, "tpm", TPM, "o", "TPM (failure-weighted loss)")
+        share_panel(ax, f, "tpm-w0", TPM, "o", "TPM, joint MLE only", ls=":", band=False)
+        share_panel(ax, f, "saa", SAA, "s", "SAA")
+        share_panel(ax, f, "saa-c", SAAC, "^", "conservative SAA")
+        ax.axvspan(70, days[-1] * 1.3, color=GRID, alpha=0.35, lw=0, zorder=0)
+        ax.set_xscale("log"); ax.set_xticks(days, days); ax.set_title(f"ε = {eps:g}", loc="left"); ax.set_xlabel("Training days K")
+        ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0)); ax.set_ylim(-0.03, 1.05)
+    axes[0].set_ylabel("Share of trials truly safe"); axes[0].legend(loc="upper left", fontsize=8)
+    fig.suptitle("RTS-24: decisions that truly meet ε (TPM 30 trials; hollow: SAA 10 / 5 trials; shaded: SAA at the 1-hour limit)",
+                 x=0.01, ha="left", fontsize=11)
+    fig.tight_layout(rect=(0, 0, 1, 0.93)); fig.savefig(OUT / "rts24_safety.png", bbox_inches="tight"); plt.close(fig)
+
+
 def solve_time():
     a = pd.read_csv(DATA / "fits/sweep-6h-k128-pool10k/evaluation.csv")
-    a_cut = pd.DataFrame([dict(days=int(f.split("days-")[1].split("/")[0]), s=json.load(open(f))["solve_seconds"])
-                          for f in glob.glob(str(DATA / "fits/sweep-6h-k128-pool10k/days-*/trial-*/milpcuts-eps*.json"))])
+    a_plain = pd.DataFrame([dict(days=int(f.split("days-")[1].split("/")[0]), s=json.load(open(f))["solve_seconds"])
+                            for f in glob.glob(str(DATA / "fits/sweep-6h-k128-pool10k/days-*/trial-*/milp-pwl-eps*.json"))])  # original no-cut solves
     b = pd.read_csv(DATA / "case_b/campaign/evaluation.csv")
     b_plain = pd.DataFrame([dict(days=int(f.split("days-")[1].split("/")[0]), s=json.load(open(f))["solve_seconds"])
                             for f in glob.glob(str(DATA / "case_b/campaign/days-*/trial-*/milp-notb-eps*.json"))])
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+    r = pd.read_csv(DATA / "case_b/rts24/campaign-w10/scores.csv").rename(columns={"seconds": "s"})
+    fig, axes = plt.subplots(1, 3, figsize=(15, 3.8), sharey=True)
     for ax, (title, saa, plain, cut) in zip(axes, (
-            ("Case A (solar-storage)", a[a.method == "saa"].rename(columns={"solve_seconds": "s"}), a[a.method == "tpm"].rename(columns={"solve_seconds": "s"}), a_cut),
-            ("Case B (Garver TNEP)", b[b.method == "saa"].rename(columns={"solve_seconds": "s"}), b_plain, b[b.method == "tpm"].rename(columns={"solve_seconds": "s"})))):
-        for frame, color, marker, ls, label in ((saa, SAA, "s", "-", "SAA MILP"), (plain, TPM, "o", "-", "TPM MILP"),
-                                                (cut, TPM, "o", "--", "TPM MILP with cuts")):
+            ("Case A (solar-storage)", a[a.method == "saa"].rename(columns={"solve_seconds": "s"}), a_plain, a[a.method == "tpm"].rename(columns={"solve_seconds": "s"})),
+            ("Case B (Garver TNEP)", b[b.method == "saa"].rename(columns={"solve_seconds": "s"}), b_plain, b[b.method == "tpm"].rename(columns={"solve_seconds": "s"})),
+            ("Case B at scale (RTS-24)", r[r.method == "saa"], None, r[r.method == "tpm"]))):
+        for frame, color, marker, ls, label in ((saa, SAA, "s", "-", "SAA MILP"), (plain, TPM, "o", ":", "TPM MILP, PWL only, no cuts"),
+                                                (cut, TPM, "o", "-", "TPM MILP (canonical: cuts, exact-risk check)")):
+            if frame is None:
+                continue
             m = frame.groupby("days").s.median()
             ax.plot(m.index, m.values, color=color, marker=marker, ls=ls, label=label)
         ax.axhline(3600, color=MUTED, lw=0.9, ls=":"); ax.text(saa.days.min(), 4300, "1-hour limit", fontsize=8.5, color=MUTED)
         ax.set_xscale("log"); ax.set_yscale("log"); ax.set_title(title, loc="left"); ax.set_xlabel("Training days K")
-    axes[0].set_ylabel("Median solve time (s)"); axes[1].legend(loc="center right", fontsize=8.5)
-    fig.suptitle("Both cases: SAA MILP 1-hour limit, 9 threads; TPM MILP 10-minute limit, 3 threads (same server)", x=0.01, ha="left", fontsize=11)
+    axes[0].set_ylabel("Median solve time (s)")
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=3, fontsize=9, bbox_to_anchor=(0.5, -0.06))
+    fig.suptitle("All cases: SAA MILP 1-hour limit, 9 threads; TPM MILP 10-minute limit, 3 threads (same server)", x=0.01, ha="left", fontsize=11)
     fig.tight_layout(rect=(0, 0, 1, 0.93)); fig.savefig(OUT / "solve_time.png", bbox_inches="tight"); plt.close(fig)
 
 
@@ -184,3 +211,4 @@ if __name__ == "__main__":
     ac_frontier()
     case_a_outcomes()
     ac_outcomes()
+    rts24_safety()
