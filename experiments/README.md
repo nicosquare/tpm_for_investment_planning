@@ -22,7 +22,7 @@ numbers quoted in their text.
 | `case_a/` | `pipeline.py pools truth fits milps saa evaluate` (sensitivity C = 512: `--components 512 --out data/fits/sweep-6h-c512-pool10k`, with `copy-saa`) | `resolution.py` (6-hour blocks), `capacity_screen.py` (C) |
 | `garver/` | `pipeline.py pools truth fits milps saa csaa csaa-select evaluate` | `robustness_heldout.py` (checks A, B), `robustness_tau.py` (check D) |
 | `garver_ac/` | `pipeline.py labels fits link milps truth score` (needs the Garver campaign's fits) | `calibration.py` (capacitor size of the AC model) |
-| `rts24/` | `pipeline.py pools truth fits milps saa score` (`--w 10` canonical; `--w 0` the joint-MLE ablation) | `instance/` (scenario calibration, candidate pre-screen), `loss/` (why the weighted loss) |
+| `rts24/` | `pipeline.py pools truth fits milps saa score` (`--w 10` canonical; `--w 0` the joint-MLE ablation) | `scenario/` (scenario calibration, candidate pre-screen), `loss/` (why the weighted loss) |
 | `margin/` | `margin.py milps CASE I N`, then `margin.py score CASE` | TPM safety margin (validated stricter level) |
 | `baselines/` | response-letter evidence, not in the paper | `classifier.py`, `shift.py` (+ `shift_fix_fits.py`), `sparse.py`, `weighted_loss.py` |
 | `archive/` | exploratory scripts, kept for the record | see its README |
@@ -34,7 +34,7 @@ numbers quoted in their text.
 - **Garver check D:** per τ in 0.005, 0.02: `garver/robustness_tau.py TAU reference`, `... fit I 3` (one per GPU
   shard), `... saa`, `uv run case-b milp-batch data/case_b/tau/tau-TAU --cuts`, `... evaluate`.
 - **Garver checks A, B:** `garver/robustness_heldout.py` (after the Garver and Garver-AC scores).
-- **RTS-24 instance:** `rts24/instance/calibrate.py`, `prescreen.py`, `greedy.py`, `backward.py`, `enumerate_short.py`
+- **RTS-24 scenario and candidates:** `rts24/scenario/calibrate.py`, `prescreen.py`, `greedy.py`, `backward.py`, `enumerate_short.py`
   (see each docstring; they fixed `case_b.rts24.SOUTH_RETIRED`, `NORTH_RETIRED` and `CANDIDATES`).
 - **RTS-24 loss:** `rts24/loss/capacity.py`, `learned.py`, `conditional.py` (each `fit ...` then `score`),
   `conditional_nll.py`.

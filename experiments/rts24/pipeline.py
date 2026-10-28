@@ -1,5 +1,5 @@
 """Case B at scale (IEEE RTS-24, DC) canonical campaign, stage by stage (run from the repo root; outputs under
-data/case_b/rts24/). The instance (transition scenario, candidate list) is case_b.rts24; its construction is in instance/.
+data/case_b/rts24/). The instance (transition scenario, candidate list) is case_b.rts24; its construction is in scenario/.
 
   pools      full-coverage pools, every one of the 1,536 plans on every day: train-s10 (2,000 days, load draw 10),
              val-s20 (2,000 days, load draw 20), truth-s0 (all 6,938 days, load draw 0); --shard I/N, --workers per shard
@@ -11,7 +11,7 @@ data/case_b/rts24/). The instance (transition scenario, candidate list) is case_
   score      every decision against the truth -> campaign-w<w>/scores.csv (with the SAA of campaign/)
 
   uv run --all-groups python experiments/rts24/pipeline.py STAGE [--w 10] [--cores 60-69] [--workers 3] [--shard 0/2]
-Studies: instance/ (scenario calibration and candidate pre-screen), loss/ (why the weighted loss: capacity, LearnSPN,
+Studies: scenario/ (scenario calibration and candidate pre-screen), loss/ (why the weighted loss: capacity, LearnSPN,
 loss weight, joint NLL); see experiments/README.md.
 """
 import argparse, os
