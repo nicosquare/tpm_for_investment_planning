@@ -85,3 +85,22 @@ def shed_mw(config, loads_mw: dict[int, float], wind_mw: float, firm_mw6: float 
             served = -result["gen"][:, 1][result["gen"][:, 9] < 0].sum()  # dispatchable loads: generators with Pmin < 0
             return float(sum(p for p in loads_mw.values() if p > 0) - served)
     return None
+
+
+def garver_day(plan: dict[str, int], seed: int, position: int) -> dict:
+    """AC shed ratio of one plan on one Garver day (load draw ``seed``, weather day ``position``): shed energy over
+    demand, the date, and the hours with no converged OPF (counted as failures by the callers). Module-level, so
+    spawned worker processes can run it (G1-AC labels and truth)."""
+    import logging
+    import warnings
+    logging.disable(logging.CRITICAL)
+    warnings.filterwarnings("ignore")
+    from . import model
+    dates, cf, loads = model.day_hours(seed, position // 500)
+    k = position % 500
+    shed, unresolved = 0.0, 0
+    for h in range(24):
+        s = shed_mw(plan, {b: loads[b][k, h] for b in loads}, garver.WIND_MW6 * cf[k, h])
+        unresolved += s is None
+        shed += s or 0.0
+    return dict(date=dates[k], ac_ratio=shed / sum(loads[b][k].sum() for b in loads), unresolved_hours=unresolved)
