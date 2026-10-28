@@ -139,7 +139,7 @@ with seed t. TPM, SAA and conservative SAA of the same (K, trial) use **the same
 | Training pool | 2,000 weather days with one load draw (seed 10), every day under all 1,536 plans |
 | Training sizes K | 10, 20, 50, 100, 200, 500, 1,000 days |
 | TPM | 30 trials per K; C = 128, w = 10 (the w = 0 campaign is kept as the ablation) |
-| SAA, conservative SAA | 10 trials per K up to 100 days, 5 from 200; 1-hour limit (still completing: 137 of 165 jobs on 27 Oct) |
+| SAA, conservative SAA | 10 trials per K up to 100 days, 5 from 200; 1-hour limit (complete 28 Oct; from 500 days no plan in any trial) |
 | Validation pool | 2,000 days with another load draw (seed 20), all plans: TPM checkpoint; conservative SAA's validation days |
 | Truth | all 6,938 days (load draw 0), all 1,536 plans |
 
@@ -340,7 +340,8 @@ window; outside it the comparison says only that both models agree.
 ![AC outcomes](ac_outcomes.png)
 
 **Fig. 6 — RTS-24: share of decisions that truly meet ε.** TPM with the failure-weighted loss (solid) and with joint
-MLE only (dotted), plain and conservative SAA (hollow: 10 trials up to 100 days, 5 beyond; SAA still completing).
+MLE only (dotted), plain and conservative SAA (hollow: 10 trials up to 100 days, 5 beyond). From 500 days every SAA
+solve stops at the 1-hour limit without a plan.
 Shaded: the median SAA solve is at the 1-hour limit. At ε 0.05 and 0.10 the TPM reaches 87–93% from 500 days at no
 median premium; at ε 0.01 it mostly declines.
 
