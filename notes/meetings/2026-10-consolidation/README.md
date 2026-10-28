@@ -31,7 +31,8 @@ What the paper must state as limits:
    it (the TPM mostly declines).
 6. **A plan-only classifier embedded in the MILP matches or beats the TPM on our cases** (section 7). Claims 1 and 3
    below hold for any embedded surrogate, not specifically for the TPM; the TPM's generative extra (conditional
-   queries from one fit) is real but less accurate than per-query classifiers. **The paper's positioning is open.**
+   queries from one fit) is real but less accurate than per-query classifiers, and sparse labels do not change this.
+   **The paper's positioning is open.**
 
 **RTS-24 replaced G2 as the scale test** (a larger haystack on Garver was not informative). It confirms 2 on a
 24-bus network with 1,536 plans, and it needed two corrections to the TPM pipeline (section 6), which are now part of
@@ -170,7 +171,7 @@ case- and ε-specific, and claim 5 must be stated.** RTS-24 carries claims 1 and
 | **Reviewer-style checks A–F** | Pre-empt the obvious objections | Section 9 |
 | **Exact-risk check in the TPM MILP** (27 Oct, all cases) | The MILP's piecewise-linear risk errs both ways, so it enforced "risk ≤ ε + up to 0.01" (section 6.1) | Case A, Garver, G1-AC: verdicts within ±3 points (Case A ε 0.05 paired 44 vs 2 → 46 vs 3; Garver ε 0.05 12 vs 10 → 13 vs 10); RTS-24 (w = 0): ε 0.10 safe at 1,000 days 37% → 50% |
 | **RTS-24 trains with joint NLL + 10 × conditional NLL of failure** | Joint MLE alone stalls at an error of 0.021 there; data, capacity and structure ruled out (section 6.2) | RTS-24 error 0.020 → 0.014 at 1,000 days; ε 0.10 safe 50% → 93% |
-| **Discriminative baselines and a stress-query (shift) test** (27 Oct) | Reviewers asked for a discriminative surrogate; the shift test checks the TPM's generative advantage | Section 7: classifiers match or beat the TPM; conditioning works but is less accurate than per-query classifiers |
+| **Discriminative baselines and a stress-query (shift) test** (27 Oct) | Reviewers asked for a discriminative surrogate; the shift test checks the TPM's generative advantage | Section 7: classifiers match or beat the TPM (full and sparse labels); conditioning works but is less accurate than per-query classifiers |
 | **The same loss probed on Case A and Garver** (not adopted) | Is it a general improvement? | Error −15 to −50% and much cheaper safe decisions, but no safer near ε (it removes the accidental caution of joint MLE); a sensitivity check for the appendix |
 
 ## 6. Two corrections (27 October)
@@ -261,8 +262,27 @@ lives only in which components a day belongs to, and joint MLE does not make it 
 plan, day); Garver, 5 trials) explains failures much better (conditional NLL 0.12 vs 0.25-0.30) but does not improve
 the conditioned error (differences −0.01 to +0.04).
 
+**7.4 Sparse labels.** Every campaign labels every plan on every day, the best case for a plan-only classifier. Labels
+were subsampled from the same pools (no new simulation; truth known for every plan; 5 trials), with sparse validation
+for every model, in two regimes: *random* (each day labels m random plans) and *subset* (a fixed candidate list labelled
+on every day; the rest never simulated). RTS-24 (DC, 1,536 plans, TPM w = 10): m 1 / 8 / 64, lists of 5% / 20%,
+K 200-2,000. Garver under AC (96 plans, AC labels): m 1 / 4 / 16 / 96, lists of 10 / 30 plans, K 100-1,000.
+
+| Share truly safe, ε 0.05 / 0.10 (all cells) | Counting (simulated plans only) | Logistic | ReLU net | TPM |
+|---|---|---|---|---|
+| Garver-AC, random | 32% / 70% | 57% / 77% | 42% / 70% | 55% / 72% |
+| Garver-AC, candidate list | 87% / 77% (premium +28-38%) | 33% / 23% | 33% / 27% | 47% / 37% |
+| RTS-24, random | 0% / 0% | 49% / 44% | 33% / 38% | 36% / 29% |
+| RTS-24, candidate list | 53% / 87% | 37% / 47% | 60% / 77% | 47% / 43% |
+
+The classifiers predict unseen plans as well as or better than the TPM in almost every cell (RTS-24, 5% list:
+0.02-0.04 vs 0.11-0.18). The TPM's one win, Garver-AC with a candidate list, comes from caution: the classifiers'
+chosen plans are under-rated by 0.09-0.35 (the optimizer's curse), the TPM's much less. Choosing only among simulated
+plans is safer than any model there. **With sparse labels the safest policy for any surrogate is to restrict the
+optimizer to simulated plans; extrapolation is where learned models get exploited.**
+
 **What this means.** A plan-only classifier is a valid, exactly embeddable baseline that matches or beats the TPM
-here; the TPM's ability to answer conditional queries from one fit is real but not an accuracy advantage. Claims 1
+here, with full or sparse labels; the TPM's ability to answer conditional queries from one fit is real but not an accuracy advantage. Claims 1
 (fixed-size MILP vs SAA) and 3 (learning from any simulator's labels) hold for embedded surrogates in general.
 
 ## 8. Results
