@@ -3,36 +3,62 @@
 Guide for rewriting the paper's experiments section (28 October 2026). Organized by case; every case states the
 problem, the formulations with their case-specific details, the pipeline configuration, the solve budgets, the
 results and the claims with their caveats. Section 0 holds what all cases share. Numbers are those of the canonical
-runs (exact-risk TPM MILP; RTS-24 with the failure-weighted loss), as in `notes/meetings/2026-10-consolidation/` and
+runs (exact-risk TPM MILP; RTS-24 with the shortfall-weighted loss), as in `notes/meetings/2026-10-consolidation/` and
 the notebooks in `notebooks/`; every case is reproduced by `experiments/<case>/pipeline.py` (`experiments/README.md`),
 and `notes/runs.md` keeps the history of the runs.
 
-Status: Case A, Garver (DC and AC), RTS-24 (DC) and the TPM safety margin (section 6) are complete. RTS-24 under AC
+Section 0.0 holds the protocol agreed on 29 October to make the cases homogeneous (common grid, one weighted objective,
+canonical tie-break, SAA trial counts); the case sections below still list everything that was run.
+
+Status: Case A, Garver (DC and AC), RTS-24 (DC) and the TPM reliability margin (section 6) are complete. RTS-24 under AC
 (section 5) needs its AC model calibrated first; the end-to-end effort table (section 7.1) is to build.
 
 ## 0. Common elements
 
+### 0.0 Protocol agreed for the paper (29 October)
+
+- **Common grid.** Every case is reported for K in {50, 100, 200, 500, 1,000} training days and epsilon in {0.01, 0.05,
+  0.10}; the smaller (10, 20) and larger (2,000) sizes stay in the supplementary data.
+- **One objective for the TPM.** $\mathcal{L} = \mathrm{NLL}(x, Y, \xi) + w \cdot \mathrm{NLL}(Y \mid x)$; $w = 0$ is the joint
+  likelihood. Case A and Garver use $w = 0$, RTS-24 uses $w = 10$ (ablation in section 4.2). No refit of Case A or Garver.
+- **Tie-break is canonical** for the TPM and for SAA in every case (sections 0.3 and 0.4). In Case A it is inactive in
+  practice (section 1.2).
+- **SAA trials.** TPM: 30 per K everywhere. SAA and conservative SAA: 30 up to 100 days (RTS-24: 10) and 5 from 200
+  days. Above 200 days the SAA solves in the transmission cases mostly end at the one-hour limit with no plan, so more
+  trials would add hours of solver time and no information; the paper reports n per cell and the share at the limit.
+  Conservative SAA is a baseline in every case: run in Garver and RTS-24; in Case A to run (10 trials per K, K up to
+  1,000, validation days from the 1,000-day validation pool).
+- **Reliability-margin TPM** (section 6) is in the paper; the text must explain why the margin is introduced (the
+  learned risk errs both ways, and the margin validates the plan on the same extra days conservative SAA uses).
+- **Label convention.** As in the paper (equations and Fig. 1): $Y = 1$ adequate, $Y = 0$ shortfall; the constraint is
+  $\mathbb{P}(Y = 1 \mid x) \ge 1 - \varepsilon$ everywhere. "Shortfall probability" is used in words for its complement, with no
+  symbol. The code labels the shortfall as 1 and encodes the equivalent shortfall form.
+- **Hardware** is stated with the end-to-end effort table, not in the setup; the setup keeps one sentence on the
+  solver budgets (TPM 10 min and 3 threads, SAA 1 h and 9 threads).
+
 ### 0.1 The problem
 
-Choose the cheapest investment $x$ whose probability of a failure day is at most $\varepsilon$:
+Choose the cheapest investment $x$ whose probability of a shortfall day is at most $\varepsilon$:
 
-$$\min_{x \in \mathcal{X}} \; c(x) \quad \text{s.t.} \quad \mathbb{P}(Y = 1 \mid x) \le \varepsilon,$$
+$$\min_{x \in \mathcal{X}} \; c(x) \quad \text{s.t.} \quad \mathbb{P}(Y = 1 \mid x) \ge 1 - \varepsilon,$$
 
-with $Y = 1$ when the day's shortfall (Case A: unmet energy; Case B: shed energy) exceeds $\tau = 1\%$ of the day's
+with $Y = 1$ (adequate) unless the day's shortfall (Case A: unmet energy; Case B: shed energy) exceeds $\tau = 1\%$ of the day's
 demand. One scenario is one day of 24 hourly steps, drawn from a simulator. $\varepsilon \in \{0.01, 0.05, 0.10\}$
-(Garver under AC: 0.01-0.08 and 0.10). The objective is investment cost only; operation enters through the failure
+(Garver under AC: 0.01-0.08 and 0.10). The objective is investment cost only; operation enters through the shortfall
 event.
 
 ### 0.2 The TPM
 
 - **Model.** A mixture of $C = 128$ components (sp-tpm's fixed-structure categorical/Gaussian mixture) over the
-  decision variables (categorical, one per decision), the failure label (binary) and the day's uncertainty summarized
+  decision variables (categorical, one per decision), the shortfall label (binary) and the day's uncertainty summarized
   in four 6-hour blocks per variable (Gaussian leaves). Within a component all columns are independent.
-- **Risk.** $\mathbb{P}(Y = 1 \mid x) = p(x, Y{=}1) / p(x)$, a ratio of two marginals of the same mixture; the
+- **Risk.** $\mathbb{P}(Y = 1 \mid x) = p(x, Y{=}1) / p(x)$; the code computes the shortfall probability
+  $p(x, Y{=}0) / p(x) = 1 - \mathbb{P}(Y = 1 \mid x)$, a ratio of two marginals of the same mixture; the
   uncertainty columns are integrated out exactly.
 - **Training data.** Full coverage: every training day is simulated under every design (rows = days × designs).
-- **Loss.** Joint negative log-likelihood. RTS-24 adds $w = 10$ times the conditional NLL of the failure given the
-  plan (sp-tpm `categorical_mixture_step`, `conditional_weight`); the joint term stays whole (section 4).
+- **Loss.** $\mathrm{NLL}(x, Y, \xi) + w \cdot \mathrm{NLL}(Y \mid x)$ (sp-tpm `categorical_mixture_step`,
+  `conditional_weight`), a generalization of the joint likelihood ($w = 0$): $w = 0$ in Case A and Garver, $w = 10$ in
+  RTS-24 (section 4); the joint term stays whole.
 - **Training policy (all cases).**
 
   | Item | Value |
@@ -48,7 +74,8 @@ event.
 ### 0.3 The TPM MILP
 
 - **Variables.** One binary selector per decision level (one-hot per decision); investment cost linear in them.
-- **Chance constraint.** $\log p(x, Y{=}1) - \log p(x) \le \log \varepsilon$. Each log-probability is a log-sum-exp
+- **Chance constraint (implemented in the equivalent shortfall form).** $\log p(x, Y{=}0) - \log p(x) \le \log \varepsilon$
+  (paper: $\mathbb{P}(Y = 1 \mid x) \ge 1 - \varepsilon$; raised limit $\hat{\mathbb{P}}(Y = 1 \mid x) \ge 1 - \varepsilon e^{\delta}$). Each log-probability is a log-sum-exp
   over components, encoded by sp-tpm's categorical log-ratio graph as $\max + \log \sum \exp(\cdot - \max)$ with
   piecewise-linear exp and log curves of 9 points.
 - **Exact-risk check (since 27 Oct).** The piecewise-linear risk errs both ways (up to about ±17% of the risk), so the
@@ -58,8 +85,9 @@ event.
   model's own decision (equal to enumeration on every case).
 - **Group no-good cuts.** User cuts at node relaxations, excluding groups of plans whose approximate risk exceeds the
   limit; presolve off (with presolve on, valid cuts made Gurobi miss the optimum in a few solves).
-- **Tie-break (Case B).** Among plans of equal minimum cost (Gurobi solution pool, PoolSearchMode 2, PoolGapAbs 0.5),
-  the one with the lowest TPM risk.
+- **Tie-break (canonical, every case).** Among plans of equal minimum cost (Gurobi solution pool, PoolSearchMode 2,
+  PoolGapAbs 0.5), the one with the lowest TPM risk. Implemented in the transmission cases; in Case A it was not
+  applied and would not have changed any decision (section 1.2).
 - **Budget.** Gurobi 13, 10-minute limit, 3 threads. No canonical TPM solve ever reached the limit (5,094 solves;
   longest 193 s).
 
@@ -68,21 +96,22 @@ event.
 - **SAA.** The $K$ training days in one MILP, each with its own copy of the operation, a binary $z_k$ ("day $k$ may
   fail") and $\sum_k z_k \le \lfloor \varepsilon K \rfloor$; a day with $z_k = 0$ must keep its shortfall within
   $\tau$ of its demand. Case-specific operation models below. Size grows with $K$.
-- **Tie-break (Case B).** A second stage with the cost fixed at its optimum minimizes the number of failure days, then
-  the shed energy, in the remaining time.
-- **Conservative SAA (Case B).** Luedtke & Ahmed (2008), with $\alpha$ chosen as in Pagnoncelli, Ahmed & Shapiro
+- **Tie-break (canonical, every case).** A second stage with the cost fixed at its optimum minimizes the number of
+  shortfall days, then the unserved or shed energy, in the remaining time. Implemented in the transmission cases; not
+  applied in Case A (section 1.2).
+- **Conservative SAA (every case; Case A to run).** Luedtke & Ahmed (2008), with $\alpha$ chosen as in Pagnoncelli, Ahmed & Shapiro
   (2009): SAA at $\alpha \in \{\varepsilon/4, \varepsilon/2, \varepsilon\}$; each plan is simulated on $K$ further
-  independent days (validation pool, seed 1000 + trial) and the cheapest with a failure rate $\le \varepsilon$ is kept
+  independent days (validation pool, seed 1000 + trial) and the cheapest with a shortfall rate $\le \varepsilon$ is kept
   (none: no plan). It uses $2K$ days.
 - **Budget.** Gurobi 13, 1-hour limit (both stages together), 9 threads.
 
 ### 0.5 Evaluation
 
-- **Truth.** Each design's failure-day rate on a large independent reference, with its Wilson 95% interval.
-- **Verdict per decision.** Safe if the interval lies below $\varepsilon$, unsafe if above, indistinguishable if it
-  contains $\varepsilon$; no plan counts as not safe.
-- **Measures.** Share of trials truly safe; cost premium of the safe decisions over the optimum (the cheapest design
-  whose truth meets $\varepsilon$); paired comparisons on the same days with the exact McNemar test.
+- **Reference.** Each design's shortfall-day rate on a large independent reference (large-sample reference estimate), with its Wilson 95% interval.
+- **Verdict per decision.** Feasible if the interval lies below $\varepsilon$, infeasible if above, undetermined if it
+  contains $\varepsilon$; no plan counts as not feasible.
+- **Measures.** Share of trials with a feasible plan; cost premium of the feasible decisions over the optimum (the cheapest design
+  whose reference estimate meets $\varepsilon$); paired comparisons on the same days with the exact McNemar test.
 - **Trials.** A trial is one training sample of $K$ days: trial 0 the pool's first $K$ days, trial $t$ a random draw
   with seed $t$. All methods of a (K, trial) use the same days.
 - **Hardware.** srv-01: 80 cores, 8 GPUs, shared; every process pinned to at most 10 cores, solver threads as above.
@@ -96,17 +125,25 @@ event.
 | Decision | one battery option × one PV option: 2-30 BAT04 batteries in steps of 2 (10-150 kWh) × 20-90 PV01 panels in steps of 5 (8-36 kW); 225 designs |
 | Cost | catalog: $7,200 per battery, $320 per panel |
 | Simulator | OEL planning study: Abu Dhabi weather (monthly day-vector model fitted to the PVGIS TMY), household load with degree-hour cooling, PV self-consumption controller, grid import capped at 3 kW, battery starting at 50% |
-| Failure day | unmet energy > 1% of the day's load |
+| Shortfall day | unmet energy > 1% of the day's load |
 | Optima | ε 0.10: 10 batteries + 75 panels, $96,000; ε 0.05: 14 + 60, $120,000; ε 0.01: 20 + 80, $169,600 |
 
 ### 1.2 Formulations
 
-- **TPM.** Columns: battery (15 levels), PV (15 levels), failure, 4 GHI + 4 load 6-hour blocks. Width floors 0.0225
+- **TPM.** Columns: battery (15 levels), PV (15 levels), shortfall, 4 GHI + 4 load 6-hour blocks. Width floors 0.0225
   kWh/m² (GHI) and 0.25 kWh (load) per block. Joint MLE.
 - **SAA.** The controller's operation reproduced exactly per day and hour: residual load $r = L - g S$; charge
   $\min(\max(-r, 0), P_c, (E - e)/\eta)$; discharge $\min(\max(r, 0), P_d, \eta e)$; state of charge from $E/2$;
-  unmet energy $\max(0, r - d - 3\,\text{kW})$. The min/max operations are Gurobi general constraints (exact). No
-  tie-break.
+  unmet energy $\max(0, r - d - 3\,\text{kW})$. The min/max operations are Gurobi general constraints (exact). Tie-break
+  not applied (see below).
+- **Ties in Case A (check from frozen outputs, 29 Oct).** Ties are common: 84 of 141 cost levels hold more than one
+  design (168 of 225 designs; two batteries cost the same as 45 panels), and the optima at epsilon 0.10 (10+75, twin
+  12+30, reference risk 0.245) and 0.01 (20+80, twin 22+35, 0.073) have a twin. A tie-break only acts when a twin is
+  also accepted by the method: for the TPM, none of the 420 decisions has a model-feasible twin of lower model risk;
+  for SAA, 2 of 465 decisions have a twin with at most $\lfloor \varepsilon K \rfloor$ shortfall days among the trial's days
+  (both at epsilon 0.10: K 200, trial 24, the returned plan 10+90 feasible and the tie-break plan 12+45 infeasible;
+  K 50, trial 25, both infeasible). So the tie-break is canonical and inactive in Case A, with at most one verdict
+  affected in 885 decisions.
 
 ### 1.3 Pipeline configuration
 
@@ -116,13 +153,13 @@ event.
 | Training sizes K | 50, 100, 200, 500, 1,000, 2,000 days |
 | Trials | TPM 30 per K; SAA 30 up to 1,000 days, 5 at 2,000 |
 | Validation pool | 1,000 independent days (seed 2001), all designs |
-| Truth | 20,000 independent days per design (seed 1001); 100,000 for 13 designs near the optima |
+| Reference | 20,000 independent days per design (seed 1001); 100,000 for 13 designs near the optima |
 
 ### 1.4 Results
 
-- **Safety** (fig. 1 of the consolidation note): TPM safer with scarce data at ε 0.05 (paired 46 vs 3, p < 0.0001);
+- **Feasibility** (fig. 1 of the consolidation note): TPM more often feasible with scarce data at ε 0.05 (paired 46 vs 3, p < 0.0001);
   ε 0.10 a tie (13 vs 12; the flattest boundary, with the near-tie design 10+70 at P 0.1012); ε 0.01 the TPM
-  declines with scarce data, is safer from 500 days (37 vs 25 counting no plan as not safe; 37 vs 0 among trials where
+  declines with scarce data, is more often feasible from 500 days (37 vs 25 counting no plan as not feasible; 37 vs 0 among trials where
   both decide), at a 25-36% premium.
 - **SAA stays solvable:** 1.5 s at 50 days, about 37 min at 2,000 (3 of 15 at the limit). SAA catches up at ε 0.10
   from 1,000 days.
@@ -143,12 +180,12 @@ event.
 | Network | Garver's 6-bus system (Romero et al. 2002): 510 MW of southern generation against a 760 MW design peak; bus 6 a northern hub with 300 MW firm and 400 MW of wind |
 | Decision | circuits added per corridor: 4-6 (0-3), 2-6 (0-2), 3-5, 2-5, 5-6 (0-1); 96 plans; 20-61 (10³ US$) per circuit |
 | Uncertainty | real Husum weather 2005-2023 (6,938 days): wind through a turbine curve; per-bus demand from a load model fitted on German TSO data, driven by calendar and temperature, with electric heating |
-| Failure day | DC dispatch with redispatch and shedding as last resort (shed cost 10⁴ per MWh); shed energy > 1% of demand |
+| Shortfall day | DC dispatch with redispatch and shedding as last resort (shed cost 10⁴ per MWh); shed energy > 1% of demand |
 | Optima | ε 0.10 and 0.05: cost 80 (02100); ε 0.01: cost 110 (three plans tie) |
 
 ### 2.2 Formulations
 
-- **TPM.** Columns: 5 corridor counts, failure, 4 wind-CF + 4 system-demand 6-hour blocks. Width floors 0.01 (CF)
+- **TPM.** Columns: 5 corridor counts, shortfall, 4 wind-CF + 4 system-demand 6-hour blocks. Width floors 0.01 (CF)
   and 25 MWh (demand) per block. Joint MLE.
 - **SAA.** One DC power flow per day and hour: existing corridors $f = e \cdot B (\theta_i - \theta_j)/x$, $|f| \le e F$;
   candidate circuits big-M disjunctive, $|f_{cj} - B(\theta_i - \theta_j)/x_c| \le M_c (1 - x_{cj})$, $|f_{cj}| \le F_c x_{cj}$;
@@ -163,11 +200,11 @@ event.
 | Training sizes K | 10, 20, 50, 100, 200, 500, 1,000 days |
 | Trials | TPM 30 per K; SAA and conservative SAA 30 up to 100 days, 5 from 200 |
 | Validation pool | all days with another load draw (seed 20); conservative SAA draws its K validation days from it |
-| Truth | all 6,938 days × 3 independent load draws (20,814 day-scenarios per plan) |
+| Reference | all 6,938 days × 3 independent load draws (20,814 day-scenarios per plan) |
 
 ### 2.4 Results
 
-- **Safety** (fig. 2): TPM safer than plain SAA at ε 0.10 with little data (17 vs 1, p = 0.0001); at ε 0.05 comparable
+- **Feasibility** (fig. 2): TPM more often feasible than plain SAA at ε 0.10 with little data (17 vs 1, p = 0.0001); at ε 0.05 comparable
   (13 vs 10); at ε 0.01 SAA ahead counting no plan (45 vs 17), the TPM ahead among trials where both decide (12 vs 0).
 - **Conservative SAA:** no TPM edge where SAA solves (ε 0.10: 8 vs 5, p = 0.58; ε 0.01: 44 vs 12 for conservative SAA,
   at about 10% premium against the TPM's 30%).
@@ -176,17 +213,17 @@ event.
 
 ### 2.5 Claims and caveats
 
-- Crossover at about 200-500 days: below, (conservative) SAA is as safe; above, only the TPM returns plans.
+- Crossover at about 200-500 days: below, (conservative) SAA is as often feasible; above, only the TPM returns plans.
 - Garver's plans sit in a few separated risk levels, so the TPM's error (0.023 at 500 days) rarely changes decisions.
 
 ## 3. Case B under AC (Garver)
 
 ### 3.1 Problem and AC model
 
-- Same instance, failure judged by an AC optimal power flow (PYPOWER) per hour with shedding through dispatchable
+- Same instance, shortfall judged by an AC optimal power flow (PYPOWER) per hour with shedding through dispatchable
   loads. Missing AC data follow the Garver AC variant of Marecek, Mevissen & Villumsen (2016): r = 0.1 x per circuit,
   Q = 0.2 P at every load bus, voltages 0.95-1.05 p.u., thermal Q up to 0.3 × P capacity, wind without reactive power,
-  a switched capacitor bank at every load bus (0 to the peak reactive load). A non-converged hour counts as a failure.
+  a switched capacitor bank at every load bus (0 to the peak reactive load). A non-converged hour counts as a shortfall.
 - **AC window:** the DC optimum 02100 fails on 2.5% of days under DC and 5.8% under AC, so for ε in 0.03-0.05 AC
   changes the answer (cost 80 → 110).
 
@@ -197,12 +234,12 @@ event.
 | Labels | AC for all 96 plans on the first 1,000 training days and 100 validation days |
 | TPM-AC, TPM-DC | 31 trials per K (trial 0 first K days; 1-30 random draws from the 1,000), K 10-500, ε 0.01-0.08 and 0.10 |
 | SAA-DC | the DC campaign's SAA decisions (ε 0.01, 0.05, 0.10) scored under AC |
-| AC truth | 200 days for most plans (57), 1,000-2,000 for 37 near some ε, all 6,938 for 02100 and 30100 |
+| AC reference | 200 days for most plans (57), 1,000-2,000 for 37 near some ε, all 6,938 for 02100 and 30100 |
 
 ### 3.3 Results, claims, caveats
 
-- In the window, TPM-AC is 55-100% safe from 50 days; TPM-DC falls to 3-50% (7-13% at 500 days for ε 0.04-0.05) and
-  SAA-DC to ≤ 40%. Outside the window AC does not change the answer and both TPMs are 81-100% safe.
+- In the window, TPM-AC is 55-100% feasible from 50 days; TPM-DC falls to 3-50% (7-13% at 500 days for ε 0.04-0.05) and
+  SAA-DC to ≤ 40%. Outside the window AC does not change the answer and both TPMs are 81-100% feasible.
 - Claim: the learned constraint takes its physics from the simulator's labels; SAA cannot embed AC.
 - Caveats: one small network; a narrow window; at ε ≤ 0.02 TPM-AC is data-limited.
 
@@ -215,18 +252,18 @@ event.
 | Network | PYPOWER's IEEE RTS-24 with Fang & Hill's (2003) expansion data at their ×3 scenario (10,215 MW, 8,550 MW peak), in a transition variant: the south (buses 1-10) retires 40% of its thermal for a 1,642 MW solar hub at bus 2, the north 10% for a 1,633 MW wind hub at bus 21 |
 | Decision | 10 projects on existing corridors (3-24, 4-9, 6-10, 8-9, 10-11, 11-13, 12-13, 14-16, 16-17 yes/no; 9-12 up to 2 circuits); 1,536 plans; Fang & Hill costs (10⁴ US$) |
 | Uncertainty | Husum wind and irradiance (solar output GHI/1000), per-bus loads (zones by voltage area) |
-| Failure day | DC dispatch with shedding (direct HiGHS LP, one reference angle per connected part); shed > 1% |
-| Optima (truth, cheapest plan whose interval lies below ε) | ε 0.10: 120; ε 0.05: 170; ε 0.01: 322. Dense: 276 / 148 / 123 plans within ±0.01 of ε 0.10 / 0.05 / 0.01 |
+| Shortfall day | DC dispatch with shedding (direct HiGHS LP, one reference angle per connected part); shed > 1% |
+| Optima (reference, cheapest plan whose interval lies below ε) | ε 0.10: 120; ε 0.05: 170; ε 0.01: 322. Dense: 276 / 148 / 123 plans within ±0.01 of ε 0.10 / 0.05 / 0.01 |
 
 ### 4.2 Formulations
 
-- **TPM.** Columns: 10 project levels, failure, 4 wind + 4 solar + 4 demand 6-hour blocks. Width floors 0.01 (wind,
-  solar) and 300 MWh (demand). **Loss: joint NLL + 10 × NLL(failure | plan).**
+- **TPM.** Columns: 10 project levels, shortfall, 4 wind + 4 solar + 4 demand 6-hour blocks. Width floors 0.01 (wind,
+  solar) and 300 MWh (demand). **Loss: joint NLL + 10 × NLL(shortfall | plan).**
 - **Why the weighted loss.** With joint MLE the error stalled at 0.021 (1,000-day trials). More data (500 → 1,000
   days) did not help; C = 256 / 512 gave 0.019 / 0.018 with MILPs up to 10 minutes; LearnSPN structures ignored the
   plan (0.039). Joint-MLE fits were most accurate around update 150 and then drifted, because the likelihood is
   dominated by the 12 uncertainty columns. With w = 1 / 10 / 100 the error fell to 0.019 / 0.013 / 0.010, and the
-  joint NLL on validation days did not get worse (33.89 at w = 0, 33.44 at w = 10). w = 10 makes the failure term
+  joint NLL on validation days did not get worse (33.89 at w = 0, 33.44 at w = 10). w = 10 makes the shortfall term
   about a tenth of the loss; w = 100 (about half) was not adopted.
 - **SAA.** As Garver, generalized to any network: thermal generation per bus, wind and solar hubs, shortest-path
   big-M (also for buses without existing circuits).
@@ -239,23 +276,23 @@ event.
 | Training sizes K | 10, 20, 50, 100, 200, 500, 1,000 |
 | Trials | TPM 30 per K; SAA and conservative SAA 10 up to 100 days, 5 from 200 |
 | Validation pool | 2,000 days (load draw 20), all plans |
-| Truth | all 6,938 days (load draw 0), all plans |
+| Reference | all 6,938 days (load draw 0), all plans |
 
 ### 4.4 Results
 
-- **Safety** (fig. 6): TPM 87-93% safe at ε 0.05 and 0.10 from 500 days at a 0% median premium; SAA and conservative
+- **Feasibility** (fig. 6): TPM 87-93% feasible at ε 0.05 and 0.10 from 500 days at a 0% median premium; SAA and conservative
   SAA return no plan in any trial from 500 days (every solve at the 1-hour limit). Up to 100 days the TPM leads at
-  ε 0.05; at 100-200 days conservative SAA is safer at ε 0.10.
-- **ε 0.01:** the TPM mostly declines (no plan in 67-100% from 50 days); when it decides it is often unsafe. SAA is
+  ε 0.05; at 100-200 days conservative SAA is more often feasible at ε 0.10.
+- **ε 0.01:** the TPM mostly declines (no plan in 67-100% from 50 days); when it decides it is often infeasible. SAA is
   ahead while it solves (conservative 30-80% at 50-200 days).
 - **Exact-risk check (w = 0):** ε 0.10 at 1,000 days 37% → 50%; with w = 10: 93%.
 - **Computation:** SAA 18 s at 10 days, at the limit from 100; TPM MILP median 28 s, longest 193 s.
 
 ### 4.5 Claims and caveats
 
-- Crossover at about 100-200 days; above it only the learned constraint returns plans, and they are safe and
+- Crossover at about 100-200 days; above it only the learned constraint returns plans, and they are feasible and
   near-optimal.
-- Needs the failure-weighted loss when many plans sit near ε.
+- Needs the shortfall-weighted loss when many plans sit near ε.
 - ε 0.01 is beyond the model's accuracy (error about 0.014 at 1,000 days).
 
 ## 5. Case B at scale under AC (RTS-24) — AC model being calibrated
@@ -265,9 +302,9 @@ event.
   as in DC; added circuits copy their corridor's branch; Fang & Hill ratings; hubs active power only; switched
   capacitor banks and shedding as in Garver-AC. Without the capacitor banks the unexpanded network did not converge in
   any hour of a winter day.
-- **Step 1, window probe (`experiments/rts24/ac/probe.py`, 28 Oct):** the 30 DC risk-cost frontier plans on 200 truth
+- **Step 1, window probe (`experiments/rts24/ac/probe.py`, 28 Oct):** the 30 DC risk-cost frontier plans on 200 reference
   days (6,000 day-plans; median 15 s, mean 28 s each). **Not usable yet:** 21.6% of day-plans have at least one hour
-  whose AC OPF did not converge (counted as a failure, as in Garver-AC). Even the all-projects plan (cost 508) fails on
+  whose AC OPF did not converge (counted as a shortfall, as in Garver-AC). Even the all-projects plan (cost 508) fails on
   10% of days under AC (9.5 points from unconverged hours) against 0.5% under DC, and AC rates are erratic across
   neighbouring plans (cost 16: 38%; cost 27: 100%). The failures are solver artefacts, most likely of the ×3 scaling
   (reactive power and voltages at unchanged impedances), not physics.
@@ -277,12 +314,14 @@ event.
   sensibly with investment; only then the AC-window question, and cluster labelling of all plans (about 1.5 M
   day-plans, about 25,000 core-hours at the probe's mean time, about 4 days on 256 cluster cores).
 
-## 6. TPM safety margin
+## 6. TPM reliability margin
+
+Status (29 Oct): in the paper (section 0.0); the text explains why the margin is introduced.
 
 ### 6.1 Formulation (validated stricter level)
 
 The conservative-SAA recipe (Luedtke & Ahmed 2008; α chosen as in Pagnoncelli, Ahmed & Shapiro 2009) applied to the
-TPM. For each fit and ε, the exact-risk TPM MILP is solved at α ∈ {ε/4, ε/2, ε}; each resulting plan's failure rate
+TPM. For each fit and ε, the exact-risk TPM MILP is solved at α ∈ {ε/4, ε/2, ε}; each resulting plan's shortfall rate
 is measured on $K$ validation days, the same days conservative SAA uses (validation pool, seed 1000 + trial; Case A:
 all 1,000 when $K$ > 1,000), and the cheapest plan whose rate is ≤ ε is kept (ties: lower rate; none: no plan). The
 validation pools label every plan on every day, so no new simulation is needed. Same fits as the canonical campaigns
@@ -290,25 +329,25 @@ validation pools label every plan on every day, so no new simulation is needed. 
 
 ### 6.2 Results
 
-| Share truly safe, TPM → TPM with margin | ε 0.05 | ε 0.10 |
+| Share feasible, TPM → TPM with margin | ε 0.05 | ε 0.10 |
 |---|---|---|
 | Case A (50-2,000 days) | 70-87% → 83-100% (100% from 200 days) | 50-60% → 83-100% |
 | Garver (10-1,000 days) | 73-100% → 83-100% | 80-100% → 93-100% |
 | RTS-24 (10-1,000 days) | 33-93% → 33-100% (100% from 500 days) | 27-93% → 43-100% (100% from 100 days) |
 
-- **Against conservative SAA** (same validation days): as safe or safer at ε 0.05 and 0.10 at almost every K, and it
+- **Against conservative SAA** (same validation days): as often feasible or more often at ε 0.05 and 0.10 at almost every K, and it
   stays at 100% from 500 days where conservative SAA returns no plan (RTS-24) or falls to 60-80% (Garver, 1,000 days).
-- **Cost:** median premium of the safe decisions Case A 4-5% → 12-18%; RTS-24 at ε 0.05 0% → 9%; Garver unchanged
+- **Cost:** median premium of the feasible decisions Case A 4-5% → 12-18%; RTS-24 at ε 0.05 0% → 9%; Garver unchanged
   (0%). RTS-24 finds no plan in 6-12% of trials at ε 0.05 / 0.10 (no candidate passes validation).
 - **ε 0.01: unchanged.** The stricter levels give no feasible plan under the model, and $K$ validation days cannot
   confirm risks this small.
 
 ### 6.3 Claims and caveats
 
-- With the margin the TPM is the safest method at ε 0.05 and 0.10 in all three cases from about 50-200 days, and the
+- With the margin the TPM is the most often feasible method at ε 0.05 and 0.10 in all three cases from about 50-200 days, and the
   only one that still decides from 500 days.
 - It uses the same extra data as conservative SAA ($K$ validation days, $2K$ in total).
-- Its decision (canonical TPM or TPM with margin) is open; the plain TPM stays reported.
+- Both are reported in the paper: the plain TPM and the TPM with the reliability margin (decided 29 Oct).
 - (b) Ensemble upper bound (bootstrap TPMs, every member ≤ ε): not run; the natural next step if a model-internal
   margin is wanted.
 
@@ -321,19 +360,19 @@ per ε; conservative SAA's validation simulations; what is reused across ε and 
 
 ### 7.2 ε 0.01
 
-Report two measures: decision rate and safety when deciding. Garver: the TPM declines with little data and is safe
-when it decides; RTS-24: it mostly declines and is often unsafe when it decides. Every method is data-limited here
-(SAA cannot see risks below 1/K; the TPM's error is about as large as ε). The safety margin (section 6) does not change
+Report two measures: decision rate and feasibility when deciding. Garver: the TPM declines with little data and is feasible
+when it decides; RTS-24: it mostly declines and is often infeasible when it decides. Every method is data-limited here
+(SAA cannot see risks below 1/K; the TPM's error is about as large as ε). The reliability margin (section 6) does not change
 it. Framing to decide: the limit of the data regime for every method.
 
 ### 7.3 Robustness (Garver)
 
 | Check | Result |
 |---|---|
-| Truth without the decision's own training days | verdicts unchanged: 0 of 916 DC, 2 of 3,233 AC |
+| Reference without the decision's own training days | verdicts unchanged: 0 of 916 DC, 2 of 3,233 AC |
 | Three-way verdicts | DC almost never ambiguous; under AC 8%, on 02100 at ε 0.06 and plans near 1% |
 | Paired McNemar tests | real: Case A ε 0.05, Garver ε 0.10 (TPM), Garver ε 0.01 (SAA) |
-| Failure threshold τ 0.5% and 2% | same pattern; optimal costs unchanged |
+| Shortfall threshold τ 0.5% and 2% | same pattern; optimal costs unchanged |
 | Trial overlap | trials share days at large K: intervals there somewhat narrow |
 | Conservative SAA | section 2.4 |
 
@@ -342,5 +381,5 @@ it. Framing to decide: the limit of the data regime for every method.
 Classifier probe, shift test, fix probe and sparse-labels probe (`notebooks/surrogate_baselines.ipynb`, consolidation
 note section 7): a plan-only classifier embedded in the same pipeline matches or beats the TPM; the TPM's conditional
 queries are less accurate than per-query classifiers; with sparse labels restricting the optimizer to simulated plans
-is the safest policy. The paper states that the pipeline accepts any MILP-encodable model and reports comparable
+is the most often feasible policy. The paper states that the pipeline accepts any MILP-encodable model and reports comparable
 accuracy in preliminary tests.
