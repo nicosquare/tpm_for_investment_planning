@@ -6,7 +6,8 @@
 #   git clone --branch study/rts24-ac git@github.com:nicosquare/tpm_for_investment_planning.git && cd tpm_for_investment_planning && git submodule update --init oel
 #   source /apps/local/conda_init.sh && conda create -y -n ipopt -c conda-forge ipopt   # the Ipopt binary
 #   curl -LsSf https://astral.sh/uv/install.sh | sh && ~/.local/bin/uv sync --all-groups
-#   copy the weather inputs into data/weather/ (git-ignored; from srv-01: tar czf - data/weather/*.json | ssh ciai tar xzf - -C <clone>)
+#   copy the git-ignored inputs, data/weather/*.json and data/external/opsd/time_series_60min_singleindex.csv
+#   (from srv-01: tar czf - <files> | ssh ciai tar xzf - -C <clone>)
 #   mkdir -p data/case_b/rts24-864/ac/labels
 # Launch from the repository root: sbatch experiments/rts24/ac/labels.sbatch
 # Resumable: resubmitting skips the days already in data/case_b/rts24-864/ac/labels/shard-*.csv.
