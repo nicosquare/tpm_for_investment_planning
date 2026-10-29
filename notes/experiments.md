@@ -208,6 +208,9 @@ event.
 
 ## 4. Case B at scale: IEEE RTS-24 (DC)
 
+*DC-pre-screened list (1,536 plans), the record up to 28 Oct; the campaign is being rerun on the 864-plan instance of
+section 5, used for both DC and AC.*
+
 ### 4.1 Problem
 
 | Item | Definition |
@@ -258,24 +261,60 @@ event.
 - Needs the failure-weighted loss when many plans sit near ε.
 - ε 0.01 is beyond the model's accuracy (error about 0.014 at 1,000 days).
 
-## 5. Case B at scale under AC (RTS-24) — AC model being calibrated
+## 5. Case B at scale under AC (RTS-24): one instance for DC and AC
 
-- **AC model** (`case_b/acopf.rts24_case`): PYPOWER's RTS-24 AC data (line resistance and charging, transformer taps,
-  generator and synchronous-condenser reactive limits, the bus-6 reactor), scaled ×3 with the transition retirements
-  as in DC; added circuits copy their corridor's branch; Fang & Hill ratings; hubs active power only; switched
-  capacitor banks and shedding as in Garver-AC. Without the capacitor banks the unexpanded network did not converge in
-  any hour of a winter day.
-- **Step 1, window probe (`experiments/rts24/ac/probe.py`, 28 Oct):** the 30 DC risk-cost frontier plans on 200 truth
-  days (6,000 day-plans; median 15 s, mean 28 s each). **Not usable yet:** 21.6% of day-plans have at least one hour
-  whose AC OPF did not converge (counted as a failure, as in Garver-AC). Even the all-projects plan (cost 508) fails on
-  10% of days under AC (9.5 points from unconverged hours) against 0.5% under DC, and AC rates are erratic across
-  neighbouring plans (cost 16: 38%; cost 27: 100%). The failures are solver artefacts, most likely of the ×3 scaling
-  (reactive power and voltages at unchanged impedances), not physics.
-- **Next: calibrate the AC model** as for Garver-AC: diagnose the unconverged hours (time of day, load level, binding
-  voltage limits), then retry settings, reactive-support sizing, initialization; if PYPOWER's interior point stays
-  unreliable, a stronger solver (Ipopt). Target: under about 1% of day-plans unconverged and AC risks that decrease
-  sensibly with investment; only then the AC-window question, and cluster labelling of all plans (about 1.5 M
-  day-plans, about 25,000 core-hours at the probe's mean time, about 4 days on 256 cluster cores).
+The DC campaign of section 4 used a candidate list pre-screened in DC. Under AC that list is not adequate even fully
+built, and the reason is physical: AC needs corridors the DC pre-screen drops. From 29 Oct the RTS-24 instance is a
+list pre-screened under AC, used by both the DC and the AC campaigns (section 4 stays as the DC-pre-screened record).
+Every rule below was written into `notes/case_b_rts24_design.md` before its run. Probes in `experiments/rts24/ac/`,
+outputs in `data/case_b/rts24/ac-probe/`; notebook `notebooks/case_b_rts24_ac.ipynb`.
+
+### 5.1 AC model
+
+| Item | Definition |
+|---|---|
+| Solver | Polar AC OPF in Pyomo, solved by Ipopt (`acopf.shed_ipopt`). PYPOWER's interior point left about 12% of hours unconverged and moved them around when the model changed; Ipopt solves every hour and agrees with it where it converges |
+| Network | PYPOWER's RTS-24 AC data at ×3 with the transition retirements; added circuits copy their corridor's branch (new corridors: median r/x and b/x of their voltage level); the bus-6 reactor unscaled |
+| Cable reactors | each 6-10 circuit is a cable charging about 246 Mvar, compensated by the 100 Mvar bus-6 reactor; **every added 6-10 circuit carries its own reactor** (without it, earlier ×3 AC probes failed for that reason) |
+| Reactive support | switched banks at the load buses (as Garver-AC); five installed 100 Mvar capacitors at buses 4, 5, 6, 12, 24 (where voltage limits bind in shedding hours); grid-code capability of the wind and solar hubs (±0.33 Mvar per available MW) |
+| Failure day | AC OPF sheds more than 1% of the day's energy, or an hour does not converge |
+| Cost | about 6-8 s per plan-day |
+
+### 5.2 How the instance was reached (28-29 Oct)
+
+| Step | Outcome |
+|---|---|
+| DC list, all projects, under AC | 5.5-8% failing days against 0.5% in DC; more load-bus banks stop helping |
+| Native load (no ×3) | no transmission problem: DC failures equal for the unexpanded and the maximal network (generation shortfalls); dropped |
+| Gate: unlimited reactive power at every bus | 1.5%: reactive support can in principle make the reinforced network adequate |
+| Five 100 / 300 Mvar capacitors | 5.5% at both sizes: size is not the problem |
+| Diagnostic: + 7-8 ×2, 6-10 ×2 with cable reactors | **1.0%** (equal to the unlimited bound): the DC list lacks 7-8 and the second 6-10 circuit, and added cables lacked their reactor |
+| AC pre-screen (the DC backward elimination under AC, stop at 2% on 300 days) | 70 of 300 days fail unexpanded; stops at cost 328, 2.0% |
+
+### 5.3 The instance (864 plans)
+
+4-9, 6-10, 7-8 at 0-2 added circuits; 9-12, 10-11, 14-16, 16-17, 17-18 yes/no: 3³ × 2⁵ = 864 plans
+(`rts24.CANDIDATES`; the DC list stays as `rts24.CANDIDATES_DC`). Against the DC list it adds 7-8, 17-18 and the
+second 4-9 and 6-10 circuits and drops 3-24, 8-9, 11-13, 12-13; the AC planning literature on the same network builds
+the same corridors (Rider et al. 2007; Rahmani et al. 2010; Das et al.).
+
+### 5.4 Configuration (running from 29 Oct)
+
+| Item | DC campaign | AC campaign |
+|---|---|---|
+| Labels | full coverage: train 2,000 days, validation 2,000, truth 6,938 (`pipeline.py pools`) | all plans on 1,000 training and 100 validation days (`ac/labels.py`, cluster job `ac/labels.sbatch`, 2 × 120 CPUs) |
+| Truth | all 6,938 days | nested reference days (`ac/truth.py`): 200 per plan, more for plans near an ε |
+| Methods | TPM (w = 10), SAA, conservative SAA, margin | TPM-AC, TPM-DC, SAA-DC scored under AC |
+| ε | 0.01, 0.05, 0.10 | 0.05, 0.10 (0.01 likely unreachable: the pre-screen stops at 2%) |
+
+Outputs: `data/case_b/rts24-864/`.
+
+### 5.5 Claims (to confirm)
+
+- DC planning picks the wrong candidate set, not only the wrong plan: the DC list is not AC-adequate even fully built.
+- The shortlist is enumerable so that every method is scored against the exact truth; the methods scale with
+  corridors and levels, not plans. What is expensive is evaluating a plan on a day under AC (about 6-8 s): full-coverage
+  AC truth would take about 3 core-years, so the AC truth uses fewer days.
 
 ## 6. TPM safety margin
 

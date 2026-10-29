@@ -175,7 +175,8 @@ Every choice below is a stated procedure, fixed before looking at any AC-vs-DC c
 
 **Native-load outcome (28 Oct).** No pair meets step 2. At native load the maximal network's DC failure rate equals
 the unexpanded network's for every pair (0-11.7%): failures are generation shortfalls, not congestion, so there is no
-transmission expansion problem to solve. Under AC the maximal network (+1 circuit per corridor) fails on 93-100% of
+transmission expansion problem to solve. (Checked 29 Oct, south 0.6 / north 0.3: on a failing day the DC shed is
+identical with no added circuit, one or three on every corridor, 2.47%; thermal 2,178 MW against a 2,417 MW day peak.) Under AC the maximal network (+1 circuit per corridor) fails on 93-100% of
 days. The native-load route is dropped.
 
 ## Joint transmission and reactive planning on the ×3 instance (option under evaluation, 28 Oct)
