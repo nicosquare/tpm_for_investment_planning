@@ -6,6 +6,8 @@
   fits       TPM C = 128, 6-hour blocks, K in 50-2,000 days x trials 0-29, one GPU per worker (case-a sweep)
   milps      exact-risk TPM MILPs with group cuts at eps 0.01 / 0.05 / 0.10 (case-a milp-batch --cuts)
   saa        SAA MILPs on the same days: 30 trials up to 1,000 days, 5 at 2,000; 1 h, 9 threads; --shard I/N
+  csaa       conservative SAA (conservative_saa.py; K 50-1,000, trials 0-9): solves (--shard I/N, reusing the SAA counts),
+             then `csaa-select` -> OUT/conservative_saa.csv
   evaluate   every decision against the reference -> OUT/evaluation.csv
   copy-saa   reuse the SAA results of another campaign on the same days (--saa-from), e.g. for a sensitivity run
 
@@ -43,6 +45,11 @@ def stage(name, a):
         for days, trials in (("50,100,200,500,1000", TRIALS), ("2000", "0,1,2,3,4")):
             run(uv("case-a", "saa-batch", TRAIN, a.out, "--days", days, "--trials", trials, "--shard", a.shard), cores_spec=a.cores,
                 log=f"{a.out}-saa-{a.shard.replace('/', 'of')}.log")
+    elif name == "csaa":
+        i, n = a.shard.split("/")
+        run(uv("experiments/case_a/conservative_saa.py", "solve", i, n), cores_spec=a.cores, log=f"{a.out}-csaa-{i}.log")
+    elif name == "csaa-select":
+        run(uv("experiments/case_a/conservative_saa.py", "select"), cores_spec=a.cores, log=f"{a.out}-csaa-select.log")
     elif name == "copy-saa":
         import shutil
         from pathlib import Path
@@ -56,13 +63,13 @@ def stage(name, a):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=("pools", "truth", "fits", "milps", "saa", "evaluate", "copy-saa"))
+    p.add_argument("stage", choices=("pools", "truth", "fits", "milps", "saa", "csaa", "csaa-select", "evaluate", "copy-saa"))
     p.add_argument("--out", default="data/fits/sweep-6h-k128-pool10k", help="campaign folder")
     p.add_argument("--components", type=int, default=128)
     p.add_argument("--saa-from", default="data/fits/sweep-6h-k128-pool10k", help="copy-saa: campaign whose SAA results to reuse")
     p.add_argument("--cores", help="cores to pin to, e.g. 70-79 (default: unpinned)")
     p.add_argument("--workers", type=int, default=3, help="parallel MILP workers / GPUs for the fits")
-    p.add_argument("--shard", default="0/1", help="SAA: I/N runs every N-th job from I")
+    p.add_argument("--shard", default="0/1", help="SAA, csaa: I/N runs every N-th job from I")
     a = p.parse_args()
     a.cores_list = ",".join(str(c) for c in cores(a.cores) or [])
     stage(a.stage, a)
