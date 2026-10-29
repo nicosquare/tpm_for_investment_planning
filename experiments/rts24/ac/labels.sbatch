@@ -1,6 +1,7 @@
 #!/bin/bash
 # RTS-24 AC labels on the MBZUAI CPU partition (https://hpc.mbzuai.ac.ae/wiki/combined.html#running-a-cpu-job): two
-# array tasks (the partition runs at most 2 jobs per user), one 128-core node each, each labelling every other day.
+# array tasks (the partition runs at most 2 jobs per user), 120 CPUs each (the largest
+# request the partition accepts per job, 29 Oct), each labelling every other day.
 # Setup once, on the login node, from a clone of the repository in /l/users/$USER:
 #   git clone --branch study/rts24-ac git@github.com:nicosquare/tpm_for_investment_planning.git && cd tpm_for_investment_planning && git submodule update --init oel
 #   source /apps/local/conda_init.sh && conda create -y -n ipopt -c conda-forge ipopt   # the Ipopt binary
@@ -14,7 +15,7 @@
 #SBATCH --qos=cscc-cpu-qos
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=128
+#SBATCH --cpus-per-task=120
 #SBATCH --time=72:00:00
 #SBATCH --array=0-1
 #SBATCH --output=data/case_b/rts24-864/ac/labels/slurm-%A_%a.log
