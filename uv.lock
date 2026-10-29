@@ -2348,6 +2348,9 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+acopf = [
+    { name = "pyomo" },
+]
 dev = [
     { name = "pytest" },
 ]
@@ -2369,6 +2372,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+acopf = [{ name = "pyomo", specifier = ">=6.8" }]
 dev = [{ name = "pytest", specifier = ">=8.4,<9" }]
 gurobi = [{ name = "gurobipy", specifier = "==13.0.2" }]
 notebook = [

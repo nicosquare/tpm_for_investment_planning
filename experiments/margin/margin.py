@@ -42,7 +42,7 @@ def plan_key(case, r):
     if case == "a":
         return (m["battery_option_id"], m["solar_option_id"])
     from tpm_for_investment_planning.case_b import garver, rts24
-    cands = garver.CANDIDATES if case == "b" else rts24.CANDIDATES
+    cands = garver.CANDIDATES if case == "b" else rts24.CANDIDATES_DC
     return tuple(int(m["plan"][c]) for c in cands)
 
 
@@ -67,7 +67,7 @@ def validation(case):
     else:
         from tpm_for_investment_planning.case_b import rts24
         val = rts24.load_pool("data/case_b/rts24/val-s20")
-        cands, ref = rts24.CANDIDATES, pd.read_csv("data/case_b/rts24/truth_summary.csv")
+        cands, ref = rts24.CANDIDATES_DC, pd.read_csv("data/case_b/rts24/truth_summary.csv")
         rule = "hi"
     plans = garver.configurations(cands)
     fail = val.pivot_table(index="date", columns="config_index", values="failure").sort_index()

@@ -34,7 +34,7 @@ def load(case):
     if case == "rts24":
         tr, va = rts24.load_pool("data/case_b/rts24/train-s10"), rts24.load_pool("data/case_b/rts24/val-s20")
         truth = pd.read_csv("data/case_b/rts24/truth_summary.csv").sort_values("config_index").reset_index(drop=True)
-        return rts24.CANDIDATES, tr, va, truth, np.ones(len(truth), bool), "hi"
+        return rts24.CANDIDATES_DC, tr, va, truth, np.ones(len(truth), bool), "hi"
     tr, va = pd.read_parquet(OUT / "ac-train.parquet"), pd.read_parquet(OUT / "ac-val.parquet")
     for f in (tr, va):
         f["day"] = f.position

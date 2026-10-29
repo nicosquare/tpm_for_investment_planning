@@ -21,6 +21,9 @@ case-a = "tpm_for_investment_planning.case_a.cli:main"
 case-b = "tpm_for_investment_planning.case_b.cli:main"
 
 [dependency-groups]
+acopf = [
+    "pyomo>=6.8",
+]
 dev = [
     "pytest>=8.4,<9",
 ]

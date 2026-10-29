@@ -122,11 +122,11 @@ def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, *, subsample=2
     """RTS-24: structure on a subsample of the (K, trial) training rows, joint MLE on all of them; writes risk.csv and
     fit.json (plan columns, config_index, tpm_p, as rts24.fit_run)."""
     from . import rts24
-    out, candidates = Path(out), rts24.CANDIDATES
+    out, candidates = Path(out), rts24.CANDIDATES_DC
     device = "cuda" if torch.cuda.is_available() else "cpu"
     train = rts24.load_pool(train_pool)
     rows = mixture.rows_tensor(train, mixture.training_days(train, days, trial), candidates=candidates)
-    validation = rts24.empirical_risk(rts24.load_pool(val_pool))
+    validation = rts24.empirical_risk(rts24.load_pool(val_pool), candidates)
     started = time.perf_counter()
     model, configuration = learn_structure(rows, candidates, subsample=subsample, min_instances_fraction=min_instances_fraction,
                                            threshold=threshold, n_clusters=n_clusters, seed=trial)

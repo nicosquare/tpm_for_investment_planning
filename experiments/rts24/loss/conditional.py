@@ -17,7 +17,7 @@ if __name__ == "__main__":
         w, t = float(sys.argv[2]), int(sys.argv[3])
         out = OUT / f"w{w:g}" / f"trial-{t}"
         if not (out / "fit.json").exists():
-            meta = rts24.fit_run(ROOT / "train-s10", ROOT / "val-s20", 1000, out, trial=t, conditional_weight=w)
+            meta = rts24.fit_run(ROOT / "train-s10", ROOT / "val-s20", 1000, out, trial=t, conditional_weight=w, candidates=rts24.CANDIDATES_DC)
             h = meta["selected"]
             print(out, h, round(meta["fit_seconds"]), flush=True)
     elif stage == "score":

@@ -23,7 +23,7 @@ def score(folders, csv):
     """Error against the exact truth and decisions (enumerating the model's risk, as the MILP: cheapest plan with model
     risk <= eps, ties to the lowest model risk) for every fit folder; model name: the folder's parent (C128: campaign)."""
     from tpm_for_investment_planning.case_a.evaluate import wilson
-    plans = garver.configurations(rts24.CANDIDATES)
+    plans = garver.configurations(rts24.CANDIDATES_DC)
     truth = rts24.load_pool(ROOT / "truth-s0").groupby("config_index").failure.agg(["sum", "size"]).reindex(range(len(plans)))
     p = (truth["sum"] / truth["size"]).to_numpy()
     lohi = np.array([wilson(int(a), int(b)) for a, b in zip(truth["sum"], truth["size"])])

@@ -119,3 +119,176 @@ All on 300 random weather days, load draw 0 (`data/case_b/rts24/`):
 - **Speed:** the direct LP takes about 26 ms per day on 24 buses.
 
 Fixed in `case_b.rts24` (`SOUTH_RETIRED`, `NORTH_RETIRED`, `CANDIDATES`, `transition()`).
+
+## AC model (28 Oct 2026)
+
+`case_b.acopf.rts24_case`, solved by Ipopt (`acopf.shed_ipopt`; PYPOWER's PIPS left about 12% of hours unconverged
+and moved the failures around when the model changed; Ipopt solves every hour, agrees with PIPS where PIPS converges,
+and takes about 4 s per day-plan). PYPOWER's RTS-24 AC data scaled ×3 as the DC scenario (load, generator limits;
+not the bus-6 reactor, which compensates the unscaled 6-10 cable); grid-code reactive capability of the wind and solar
+hubs (±0.33 Mvar per available MW); switched capacitor banks at the load buses; shedding at 10⁴ per MWh; a day fails
+when more than 1% of its energy is shed. Probes in `experiments/rts24/ac/`.
+
+**Voltage-support calibration rule (fixed before running it, 28 Oct).** At ×3 load the southern 138 kV buses run out
+of reactive support (low voltages at buses 2-5 in most AC-only shedding hours), as any network planned for three times
+its load would without new voltage support. The banks are sized as a multiple f of each load bus's peak reactive
+demand: **f is the smallest value in {1, 1.5, 2, 3, 4} for which the all-projects plan's AC failure-day rate on the
+probe's 200 days is within 2 points of its DC rate (0.5%)**. The criterion concerns only the fully reinforced
+network's AC adequacy at its planning load; it is chosen without looking at which plan is optimal at any ε or at how
+any method performs. The AC-vs-DC comparison is then reported at the chosen f and at its neighbours (sensitivity).
+
+**Outcome of the ×3 AC probes (28 Oct).** Under AC the ×3 network needs more than its DC-chosen candidates: the
+voltage-support rule above is not met for any f (the all-projects plan stays at 5.5-8% AC failure days against 0.5%
+in DC; extra banks stop helping beyond f = 2, and the remaining AC-only shedding comes with lines at their apparent-power
+rating), so no plan meets ε ≤ 0.05 under AC. The ×3 scenario comes from a DC study (Fang and Hill): tripling load on
+unchanged impedances is consistent in DC but not in AC. Decision (28 Oct): **one RTS-24 instance for DC and AC, built at
+native load**, replacing the ×3 scenario in the paper; the ×3 runs stay in `data/` and `notes/runs.md` as history.
+
+## Native-load instance (rules fixed 28 Oct, before any run)
+
+Every choice below is a stated procedure, fixed before looking at any AC-vs-DC comparison or method result.
+
+1. **Network:** PYPOWER's RTS-24 at its native load and generation (no ×3), AC data as given (line resistance and
+   charging, taps, generator and condenser reactive limits, the bus-6 reactor), ratings as Fang and Hill (175 / 400 /
+   500 MVA per circuit, as PYPOWER), **no added reactive equipment**; wind and solar hubs with grid-code reactive
+   capability (±0.33 Mvar per available MW); AC OPF by Ipopt, shedding at 10⁴ per MWh; a day fails when more than 1%
+   of its energy is shed. DC model: the same network in the DC dispatch.
+2. **Transition scenario (calibrated under AC):** the south (buses 1-10) retires a share s of its thermal capacity,
+   the north (buses 11-24) a share n, replaced by a solar hub at bus 2 and a wind hub at bus 21 of twice the retired
+   capacity each (as the ×3 scenario). Grid s ∈ {0.2, 0.3, 0.4, 0.5, 0.6}, n ∈ {0.1, 0.2, 0.3}. On 300 random
+   weather days (load draw 0), AC failure-day rate of the unexpanded network and of the maximal network (every one of
+   the 41 corridors at 3 added circuits). **Chosen: among pairs whose maximal network fails on at most 0.5% of days,
+   the one whose unexpanded failure rate is closest to 20%** (ties: smaller retirements).
+   *Amendment (28 Oct, before any calibration run):* the maximal network is **one added circuit on every corridor**
+   (41 circuits). With three on every corridor (123 circuits) Ipopt finds no feasible AC point in a moderate hour under
+   any variant (as is, absorbing banks, voltage band 0.90-1.10), most likely the reactive power of that much line
+   charging; that network is not operable under AC. Same in step 3 (backward elimination starts from it). New corridors
+   (Table I) take their reactance with the median r/x and b/x of the existing lines at their voltage level.
+3. **Candidates (pre-screen under AC, as the DC procedure):** single additions (one circuit on each of the 41
+   corridors) on the same 300 days; greedy forward selection of single circuits until the failure rate stops falling;
+   backward elimination from the maximal network for ε 0.01. **List: the corridors of the backward-elimination ε 0.01
+   plan, plus the greedy path's strongest step if not among them; a corridor with 2 circuits in that plan gets levels
+   0-2, the others are yes/no.**
+4. **Campaigns on the same instance:** full-coverage pools labelled under both DC and AC (training, validation, truth);
+   DC campaign as before (TPM w = 10, SAA, conservative SAA, margin) and AC campaign as Garver-AC (TPM-AC, TPM-DC,
+   SAA-DC scored under AC), ε 0.01-0.10.
+
+**Native-load outcome (28 Oct).** No pair meets step 2. At native load the maximal network's DC failure rate equals
+the unexpanded network's for every pair (0-11.7%): failures are generation shortfalls, not congestion, so there is no
+transmission expansion problem to solve. Under AC the maximal network (+1 circuit per corridor) fails on 93-100% of
+days. The native-load route is dropped.
+
+## Joint transmission and reactive planning on the ×3 instance (option under evaluation, 28 Oct)
+
+Reactive devices (shunt capacitors or reactors) become decisions next to the line candidates. Before choosing sites,
+sizes or costs, one gate (fixed before running it):
+
+**Gate 1 (upper bound).** The all-projects plan (1535) with unlimited reactive injection and absorption at every bus
+(the ×3 AC model plus a ±10⁴ Mvar reactive-only source at each of the 24 buses), on the window probe's 200 days.
+Option 2 continues only if its AC failure-day rate is within 2 points of its DC rate (≤ 2.5%). If not, no placement of
+reactive devices can make the reinforced network AC-adequate (what remains are line apparent-power limits), and AC
+stays on Garver. Script: `experiments/rts24/ac/reactive.py bound`.
+
+**Gate 1 outcome (28 Oct): passed.** With unlimited reactive power at every bus the all-projects plan fails on 3 of
+200 days (1.5%, against 5.5% with the load-bus banks and 0.5% in DC); no unresolved hours. The 3 failing days are
+winter peaks with many lines at their rating. Reactive devices can, in principle, make the reinforced network
+AC-adequate. Output `data/case_b/rts24/ac-probe/reactive-bound.csv`.
+
+**Device rule (fixed 28 Oct, before the pre-screen).**
+- *Sites:* candidate buses are the buses without generators or condensers (3, 4, 5, 6, 8, 9, 10, 11, 12, 17, 19, 20,
+  24), as in the AC planning literature, which places reactive sources at load buses. AC OPF (details) of the
+  unexpanded and all-projects plans on 100 calibration days not used by any earlier probe (positions
+  `permutation(6938)[200:300]`, rng 0). A bus is a site if its voltage limit binds in at least 5% of the shedding hours
+  (shed > 0.001 MW) of the two plans; at most 5 sites, the most frequent. Low limit: a capacitor (0 to +100 Mvar);
+  high limit: a reactor (0 to −100 Mvar); both: the more frequent.
+- *Size:* 100 Mvar per site (the size of RTS-24's own bus-6 reactor), one yes/no decision per site, dispatched
+  continuously within its range by the OPF.
+- *Cost:* Rahmani, Rashidinejad, Carreño and Romero, "Efficient method for AC transmission network expansion
+  planning", EPSR 80 (2010) 1056-1064, as used on RTS-24 by Das, Verma and Bijwe (arXiv 1809.08374): US$1,000 fixed
+  plus US$3/kvar. In that literature RTS-24 line costs (the same numbers as Fang and Hill's) are read in 10⁶ US$, so
+  a 100 Mvar device costs 0.301 in line-cost units. Taken as published.
+- *Checks 2-3:* the 30 DC risk-cost frontier plans on the window probe's 200 days with every site built, against
+  the same plans without devices (window-reactor) and in DC. Check 2: the cheapest plan meeting ε (0.05, 0.10) under
+  AC with devices differs from the DC one or needs the devices. Check 3: AC failure rates of the frontier plans span
+  both sides of ε.
+
+**Sites (28 Oct).** 1,145 shedding hours (911 unexpanded, 234 all projects). Share at a voltage limit: bus 6 43%,
+12 37%, 5 24%, 24 22%, 4 18%, 8 18%, 17 3%, 11 3%, 3 2%, others below 1%; every one at the low limit. Sites:
+**capacitors at buses 6, 12, 5, 24, 4** (bus 8, 18.3% against bus 4's 18.4%, falls outside the cap of 5).
+`data/case_b/rts24/ac-probe/reactive-sites.csv`.
+
+**Checks 2-3 outcome (28 Oct).** Five 100 Mvar capacitors lower the frontier plans' AC failure rates by 0-5 points
+(all-projects 8.0% → 5.5%, against 1.5% with unlimited reactive power and 0.5% in DC); no unresolved hours.
+- ε 0.05: no frontier plan meets it under AC, with or without the capacitors (check 3 fails at 0.05).
+- ε 0.10: under AC the cheapest passing frontier plan costs 322 with the capacitors (plan 1019) and 415 without (1407);
+  in DC on the same days it costs 120 (210). Check 2 passes at 0.10: the capacitors change the AC-optimal lines.
+- The 100 Mvar size closes about a third of the gap to the unlimited bound: at ×3 load (peak reactive demand about
+  5,200 Mvar) it is small. Any change of size is an amendment made after seeing this check, and is reported as such.
+`data/case_b/rts24/ac-probe/reactive-check.csv`.
+
+**Amendment (28 Oct, after checks 2-3, approved by the user): device size 300 Mvar.** RTS-24's bus-6 reactor
+(100 Mvar) is a native-load reference; the ×3 scenario scales load, generation and reactive capability by 3, so the
+device size scales with them. Same sites and cost rule (300 Mvar = 0.901 in line-cost units). Checks 2-3 rerun with
+300 Mvar; both sizes are reported. If ε 0.05 is still unreachable under AC, AC stays on Garver.
+
+**300 Mvar outcome (28 Oct): stop.** Tripling the capacitors changes the frontier plans' AC failure rates by at most
+1.5 points over 100 Mvar (all-projects plan 5.5% at both sizes; no unresolved hours). ε 0.05 stays unreachable under
+AC, so by the amendment's rule **AC stays on Garver**; the ×3 RTS-24 remains the DC scale case. The gap between the
+five capacitors (5.5%) and unlimited reactive power at every bus (1.5%) is not closed by size, so it lies in where the
+support sits or in absorption, not in how much. Not pursued: searching sites or device types after this point would be
+fitting the instance to the outcome. `data/case_b/rts24/ac-probe/reactive-check-300.csv`.
+
+## AC candidate list (28 Oct, after the stop above)
+
+The DC pre-screen kept 10 corridors (`rts24.CANDIDATES`); it has no 7-8 and at most one added 6-10 circuit, while
+6-10 and 7-8 are at their rating in 811 and 702 of the 815 AC-only shedding hours, and the AC planning literature on
+the same ×3 RTS-24 (Rider, Garcia and Romero 2007; Rahmani et al. 2010; Das, Verma and Bijwe) builds 7-8 two or three
+times and 6-10 twice. **Quick check (fixed before running):** the all-projects plan with 6-10 at 2 added circuits and
+7-8 at +1 or +2, with the five 100 Mvar capacitors, and (+2 only) with unlimited reactive power at every bus, on the
+window probe's 200 days. If the AC failure-day rate comes near 1%, the AC pre-screen (the DC procedure run under AC)
+is the route; its rule is written here before it runs.
+
+**Quick check outcome (28 Oct).** With the five capacitors both 7-8 variants fail every day (about 20 unsolved hours
+per day); with unlimited reactive power (both directions) 7-8 +2 fails on 1.0% of days (DC 0.5%). Likely cause: each
+6-10 circuit is a cable charging about 246 Mvar (b = 2.459 pu), compensated in RTS-24 by the 100 Mvar bus-6 reactor;
+added 6-10 circuits copy the cable but not its reactor. **Diagnostic (fixed before running):** (a) 6-10 +2, 7-8 +2,
+capacitors, plus a 100 Mvar reactor at bus 6 per added 6-10 circuit; (b) 6-10 +1 (as plan 1535), 7-8 +2, capacitors;
+(c) plan 1535 with capacitors and its added 6-10 circuit's reactor.
+
+**Diagnostic outcome (28 Oct).** With the five 100 Mvar capacitors, no unresolved hours in any variant:
+(a) 6-10 +2, 7-8 +2, cable reactors: **1.0%** (the unlimited-reactive bound for the same lines: 1.0%);
+(b) 6-10 +1, 7-8 +2, no extra reactor: 5.5%; (c) plan 1535 with its cable reactor: 2.5% (5.5% without).
+Two findings. **Model fix:** an added 6-10 circuit must carry its own 100 Mvar reactor, as the existing cable does
+(`rts24_case` copied the cable but not its compensation); every earlier ×3 AC probe lacks it. **Candidates:** the
+DC pre-screen omits 7-8 and the second 6-10 circuit that AC needs; with them the reinforced network is AC-adequate
+(1.0% against 0.5% in DC). Route: fix the model, then pre-screen the candidates under AC (rule to be written here
+before it runs).
+
+**AC pre-screen rule (approved and fixed 28 Oct, before running).**
+1. *Model fix* in `acopf.rts24_case`: every added 6-10 circuit carries its own 100 Mvar reactor at bus 6, as the
+   existing cable. The five 100 Mvar capacitors (buses 4, 5, 6, 12, 24; 0.3 each in line-cost units) are installed
+   equipment of the instance, not decisions (at that cost every plan would build them).
+2. *Procedure:* the DC backward elimination (`experiments/rts24/scenario/backward.py`) run under AC: the same pool
+   (greedy path ∪ single additions with positive gain ∪ Fang and Hill's 14), each corridor at 2 added circuits; the
+   same 300 pre-screen days; evaluated on the days the unexpanded network fails under AC, with a final check on all
+   300. Repeatedly remove the circuit whose removal saves the most cost (ties: fewer failing days) while **at most 6
+   of the 300 days (2%) fail**.
+3. *List:* the corridors of the final plan, a corridor at 2 circuits with levels 0-2, the others yes/no. If that
+   gives more than about 2,000 plans, the trimming is decided with the user and reported, not tuned.
+Script: `experiments/rts24/ac/backward_ac.py` -> `data/case_b/rts24/ac-probe/backward-ac.csv`.
+
+**AC pre-screen outcome (29 Oct).** 70 of the 300 days fail unexpanded under AC (23%); the 46-circuit start (cost
+2,148) fails on 1. Thirty-five removals later the elimination stops at **cost 328, 6 of 300 days failing (2.0%)**:
+4-9 ×2, 6-10 ×2, 7-8 ×2, 9-12, 10-11, 14-16, 16-17, 17-18. **AC candidate list (by the rule):** 4-9, 6-10, 7-8 at
+levels 0-2; 9-12, 10-11, 14-16, 16-17, 17-18 yes/no: 3³ × 2⁵ = **864 plans** (no trimming needed). Against the DC list
+(1,536 plans) it adds 7-8 and 17-18 and the second 4-9 and 6-10 circuits, and drops 3-24, 8-9, 11-13, 12-13. The AC
+planning literature on the same ×3 network builds the same corridors (6-10 ×2, 7-8 ×2-3, 14-16, 16-17, 17-18).
+`data/case_b/rts24/ac-probe/backward-ac.csv` and `.log`.
+
+**Decision (29 Oct): the 864-plan list is the RTS-24 instance for both the DC and the AC campaigns**
+(`rts24.CANDIDATES`; the DC-pre-screened list is kept as `rts24.CANDIDATES_DC` for the studies built on it, in
+`data/case_b/rts24/`). The canonical pipeline writes to `data/case_b/rts24-864/`. The paper's claim is not that the
+plans cannot be listed: the shortlist is enumerable so that every method is scored against the exact truth; the
+methods (TPM and SAA MILPs) scale with corridors and levels, not plans; and under AC the cost that matters is
+evaluating a plan on a day (about 6 s), which makes full-coverage AC truth (864 plans × about 20,000 days, about 3
+core-years) unaffordable even for the referee: the AC truth set uses fewer days, as Garver-AC.

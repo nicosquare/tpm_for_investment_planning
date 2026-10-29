@@ -1,0 +1,23 @@
+#!/bin/bash
+# RTS-24 AC labels on the MBZUAI CPU partition (https://hpc.mbzuai.ac.ae/wiki/combined.html#running-a-cpu-job): two
+# array tasks (the partition runs at most 2 jobs per user), one 128-core node each, each labelling every other day.
+# Setup once, on the login node, from a clone of the repository in /l/users/$USER:
+#   git clone --recurse-submodules <repo> && cd tpm_for_investment_planning
+#   source /apps/local/conda_init.sh && conda create -y -n ipopt -c conda-forge ipopt   # the Ipopt binary
+#   curl -LsSf https://astral.sh/uv/install.sh | sh && uv sync --all-groups
+#   scp -O the weather inputs into data/weather/ (git-ignored; from srv-01: data/weather/*.json)
+#   mkdir -p data/case_b/rts24-864/ac/labels
+# Launch from the repository root: sbatch experiments/rts24/ac/labels.sbatch
+# Resumable: resubmitting skips the days already in data/case_b/rts24-864/ac/labels/shard-*.csv.
+#SBATCH --job-name=rts24-ac-labels
+#SBATCH --partition=cscc-cpu-p
+#SBATCH --qos=cscc-cpu-qos
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=128
+#SBATCH --time=72:00:00
+#SBATCH --array=0-1
+#SBATCH --output=data/case_b/rts24-864/ac/labels/slurm-%A_%a.log
+source /apps/local/conda_init.sh
+export IPOPT="$(conda run -n ipopt which ipopt)" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+uv run --all-groups python experiments/rts24/ac/labels.py "$SLURM_ARRAY_TASK_ID" 2 "$SLURM_CPUS_PER_TASK"

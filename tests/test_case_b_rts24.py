@@ -30,10 +30,8 @@ def test_transition_scenario_and_candidates():
     assert round(net.hubs["solar"][1]) == 1642 and round(net.hubs["wind"][1]) == 1633
     assert round(sum(net.gen_max_mw.values())) == round(0.6 * 2052 + 0.9 * 8163)
     assert set(net.candidates) <= set(net.corridors)
-    plans = 1
-    for m in net.candidates.values():
-        plans *= m + 1
-    assert plans == 1536
+    assert np.prod([m + 1 for m in net.candidates.values()]) == 864  # the AC-pre-screened list (29 Oct)
+    assert np.prod([m + 1 for m in rts24.CANDIDATES_DC.values()]) == 1536
 
 
 def test_pool_covers_every_plan_and_matches_the_dispatch(tmp_path):

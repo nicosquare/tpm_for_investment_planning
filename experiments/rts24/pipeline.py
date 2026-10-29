@@ -1,9 +1,11 @@
 """Case B at scale (IEEE RTS-24, DC) canonical campaign, stage by stage (run from the repo root; outputs under
-data/case_b/rts24/). The instance (transition scenario, candidate list) is case_b.rts24; its construction is in scenario/.
+data/case_b/rts24-864/). The instance (transition scenario, candidate list) is case_b.rts24; its construction is in
+scenario/ (scenario) and ac/backward_ac.py (the 864-plan candidate list, 29 Oct). The DC-pre-screened campaign
+(1,536 plans, rts24.CANDIDATES_DC, data/case_b/rts24/) ran this pipeline at commit 7d06c2b.
 
-  pools      full-coverage pools, every one of the 1,536 plans on every day: train-s10 (2,000 days, load draw 10),
+  pools      full-coverage pools, every one of the 864 plans on every day: train-s10 (2,000 days, load draw 10),
              val-s20 (2,000 days, load draw 20), truth-s0 (all 6,938 days, load draw 0); --shard I/N, --workers per shard
-  truth      per-plan truth with Wilson intervals -> data/case_b/rts24/truth_summary.csv
+  truth      per-plan truth with Wilson intervals -> data/case_b/rts24-864/truth_summary.csv
   fits       TPM C = 128, 6-hour blocks, loss joint NLL + w x NLL(failure | plan) (--w, canonical 10; 0 = joint MLE),
              K 10-1,000 x trials 0-29; --workers GPU shards -> campaign-w<w>/ (w = 0: campaign/)
   milps      exact-risk TPM MILPs with group cuts and the tie-break at eps 0.01 / 0.05 / 0.10; --shard I/N
@@ -19,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tpm_for_investment_planning.resources import cores, run, uv, wait_for_gpu
 
-HERE, ROOT = "experiments/rts24", "data/case_b/rts24"
+HERE, ROOT = "experiments/rts24", "data/case_b/rts24-864"
 
 
 def fit_shard(i, a):

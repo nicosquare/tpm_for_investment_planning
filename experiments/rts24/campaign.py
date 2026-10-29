@@ -16,7 +16,7 @@ import pandas as pd
 
 from tpm_for_investment_planning.case_b import garver, model, rts24
 
-ROOT = Path("data/case_b/rts24")
+ROOT = Path("data/case_b/rts24-864")
 W = float(os.environ.get("W", 0))
 SAA_OUT = ROOT / "campaign"
 OUT = SAA_OUT if not W else ROOT / f"campaign-w{W:g}"

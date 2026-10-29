@@ -40,7 +40,7 @@ def setup(case):
         return dict(cands=cands, wind=[0, 1, 2, 3], demand=[4, 5, 6, 7], load=load, train="data/case_b/train-s10",
                     val="data/case_b/val-s20", truth=["data/case_b/reference"], sizes=(100, 500),
                     fits=lambda k, t: Path(FITS or "data/case_b/campaign") / f"days-{k}" / f"trial-{t}", hi_rule=False)
-    return dict(cands=rts24.CANDIDATES, wind=[0, 1, 2, 3], demand=[8, 9, 10, 11], load=rts24.load_pool,
+    return dict(cands=rts24.CANDIDATES_DC, wind=[0, 1, 2, 3], demand=[8, 9, 10, 11], load=rts24.load_pool,
                 train="data/case_b/rts24/train-s10", val="data/case_b/rts24/val-s20", truth=["data/case_b/rts24/truth-s0"],
                 sizes=(100, 1000), fits=lambda k, t: Path(FITS or "data/case_b/rts24/campaign-w10") / f"days-{k}" / f"trial-{t}", hi_rule=True)
 
