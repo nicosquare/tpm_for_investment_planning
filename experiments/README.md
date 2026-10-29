@@ -19,7 +19,7 @@ numbers quoted in their text.
 
 | Folder | Pipeline (stages in order) | Studies |
 |---|---|---|
-| `case_a/` | `pipeline.py pools truth fits milps saa evaluate` (sensitivity C = 512: `--components 512 --out data/fits/sweep-6h-c512-pool10k`, with `copy-saa`) | `resolution.py` (6-hour blocks), `capacity_screen.py` (C), `ties.py` (would the tie-break change a decision) |
+| `case_a/` | `pipeline.py pools truth fits milps saa csaa csaa-select evaluate` (sensitivity C = 512: `--components 512 --out data/fits/sweep-6h-c512-pool10k`, with `copy-saa`) | `resolution.py` (6-hour blocks), `capacity_screen.py` (C), `ties.py` (would the tie-break change a decision) |
 | `garver/` | `pipeline.py pools truth fits milps saa csaa csaa-select evaluate` | `robustness_heldout.py` (checks A, B), `robustness_tau.py` (check D) |
 | `garver_ac/` | `pipeline.py labels fits link milps truth score` (needs the Garver campaign's fits) | `calibration.py` (capacitor size of the AC model) |
 | `rts24/` | `pipeline.py pools truth fits milps saa score` (`--w 10` canonical; `--w 0` the joint-MLE ablation) | `scenario/` (scenario calibration, candidate pre-screen), `loss/` (why the weighted loss) |

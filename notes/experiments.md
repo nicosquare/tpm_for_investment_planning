@@ -151,7 +151,7 @@ event.
 |---|---|
 | Training pool | 10,000 simulated days (seed 13), every day under all 225 designs |
 | Training sizes K | 50, 100, 200, 500, 1,000, 2,000 days |
-| Trials | TPM 30 per K; SAA 30 up to 1,000 days, 5 at 2,000 |
+| Trials | TPM 30 per K; SAA 30 up to 1,000 days, 5 at 2,000; conservative SAA 10 per K for K 50-1,000 (`csaa`, validation days from `val-s2001`) |
 | Validation pool | 1,000 independent days (seed 2001), all designs |
 | Reference | 20,000 independent days per design (seed 1001); 100,000 for 13 designs near the optima |
 
