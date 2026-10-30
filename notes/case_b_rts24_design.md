@@ -300,3 +300,11 @@ to 6.0%: config indices 0,96,128,416,112,100,144,132,420,108,140,236,124,220,252
 every ε. Plans returned by the AC campaign's decisions whose interval still contains their ε get more days after the
 campaign, as Garver-AC. (At 200 days no plan is at or below 5%; the all-projects plan is at 6%, against 2% in the
 pre-screen's 300 days.)
+
+**AC truth, stage 3 (30 Oct, fixed before running).** After the AC campaign (fits and MILPs done 30 Oct, 20:03) a first
+`ac/campaign.py score` (DC SAA still running) left decisions whose plan's interval contains their ε. Every plan returned
+at ε 0.05 or 0.10 with verdict "indistinguishable" and fewer than 1,000 truth days is extended to the first 1,000 days of
+the same order: 43 plans (config indices 110,116,126,133,142,148,156,158,159,164,165,172,174,190,191,204,205,223,238,
+244,253,255,268,284,285,286,287,412,428,436,444,446,447,476,524,532,540,542,574,828,830,831,860; about 800 x 43
+plan-days, about 7 h on 10 cores). ε 0.01 needs none: the best plan's interval (4.0%, 1,000 days) lies above it. Plans
+returned only by SAA decisions still to come get the same rule after the DC SAA ends. Scores are then recomputed.
