@@ -347,7 +347,8 @@ validation pools label every plan on every day, so no new simulation is needed. 
 - With the margin the TPM is the safest method at ε 0.05 and 0.10 in all three cases from about 50-200 days, and the
   only one that still decides from 500 days.
 - It uses the same extra data as conservative SAA ($K$ validation days, $2K$ in total).
-- Its decision (canonical TPM or TPM with margin) is open; the plain TPM stays reported.
+- Decided 30 Oct: the plain TPM is canonical and is compared with SAA at $K$ days; the TPM with margin is an extension
+  compared with conservative SAA at $2K$ days. Each pair uses the same data.
 - (b) Ensemble upper bound (bootstrap TPMs, every member ≤ ε): not run; the natural next step if a model-internal
   margin is wanted.
 
