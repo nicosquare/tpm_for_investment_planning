@@ -293,3 +293,10 @@ plans cannot be listed: the shortlist is enumerable so that every method is scor
 methods (TPM and SAA MILPs) scale with corridors and levels, not plans; and under AC the cost that matters is
 evaluating a plan on a day (about 6 s), which makes full-coverage AC truth (864 plans × about 20,000 days, about 3
 core-years) unaffordable even for the referee: the AC truth set uses fewer days, as Garver-AC.
+
+**AC truth, stage 2 (30 Oct, fixed before running).** Stage 1 gave every plan 200 nested reference days. The plans on
+the AC risk-cost frontier at 200 days (no cheaper plan has a lower failure rate; 17 plans, cost 0-238, rate 31.5% down
+to 6.0%: config indices 0,96,128,416,112,100,144,132,420,108,140,236,124,220,252,222,254) are extended to the first 1,000 days of the same order. They decide the AC optimum at
+every ε. Plans returned by the AC campaign's decisions whose interval still contains their ε get more days after the
+campaign, as Garver-AC. (At 200 days no plan is at or below 5%; the all-projects plan is at 6%, against 2% in the
+pre-screen's 300 days.)

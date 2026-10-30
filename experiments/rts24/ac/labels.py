@@ -20,7 +20,7 @@ JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in range(1
 def day_job(job):
     logging.disable(logging.CRITICAL); warnings.filterwarnings("ignore")
     from tpm_for_investment_planning.case_b import acopf, garver, rts24
-    pool, seed, position = job
+    pool, seed, position, *subset = job  # subset: optional tuple of config indices (truth.py extensions)
     net = rts24.transition()
     dates, loads, avail = rts24.day_inputs(net, seed, position // 500)
     k = position % 500
@@ -28,6 +28,8 @@ def day_job(job):
     demand = sum(v[k].sum() for v in loads.values())
     rows = []
     for i, plan in enumerate(garver.configurations(rts24.CANDIDATES)):
+        if subset and i not in subset[0]:
+            continue
         shed = [acopf.rts24_shed_mw(plan, l, hubs) for l, hubs in hours]
         rows.append(dict(pool=pool, seed=seed, position=position, date=dates[k], config_index=i,
                          ac_ratio=sum(s or 0.0 for s in shed) / demand, unresolved_hours=sum(s is None for s in shed)))
