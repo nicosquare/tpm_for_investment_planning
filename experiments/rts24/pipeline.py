@@ -11,6 +11,7 @@ scenario/ (scenario) and ac/backward_ac.py (the 864-plan candidate list, 29 Oct)
   milps      exact-risk TPM MILPs with group cuts and the tie-break at eps 0.01 / 0.05 / 0.10; --shard I/N
   saa        plain and conservative SAA on the same days (always in campaign/); --shard I/N
   score      every decision against the truth -> campaign-w<w>/scores.csv (with the SAA of campaign/)
+  ac-fits, ac-milps, ac-score   the AC campaign (ac/campaign.py) on the AC labels and truth (ac/labels.py, ac/truth.py)
 
   uv run --all-groups python experiments/rts24/pipeline.py STAGE [--w 10] [--cores 60-69] [--workers 3] [--shard 0/2]
 Studies: scenario/ (scenario calibration and candidate pre-screen), loss/ (why the weighted loss: capacity, LearnSPN,
@@ -24,11 +25,11 @@ from tpm_for_investment_planning.resources import cores, run, uv, wait_for_gpu
 HERE, ROOT = "experiments/rts24", "data/case_b/rts24-864"
 
 
-def fit_shard(i, a):
+def fit_shard(i, a, script="campaign.py", log=None):
     pinned = cores(a.cores)
     share = ",".join(map(str, pinned[i::a.workers])) if pinned else None
-    run(uv(f"{HERE}/campaign.py", "fits", str(i), str(a.workers)), cores_spec=share, gpu=wait_for_gpu(allow_cpu=True),
-        log=f"{ROOT}/campaign-w{a.w:g}-fits-{i}.log")
+    run(uv(f"{HERE}/{script}", "fits", str(i), str(a.workers)), cores_spec=share, gpu=wait_for_gpu(allow_cpu=True),
+        log=log or f"{ROOT}/campaign-w{a.w:g}-fits-{i}.log")
 
 
 def stage(name, a):
@@ -46,13 +47,20 @@ def stage(name, a):
             list(pool.map(lambda k: fit_shard(k, a), range(a.workers)))
     elif name in ("milps", "saa"):
         run(uv(f"{HERE}/campaign.py", name, i, n), cores_spec=a.cores, log=f"{ROOT}/campaign-w{a.w:g}-{name}-{i}.log")
+    elif name == "ac-fits":
+        with ThreadPoolExecutor(a.workers) as pool:
+            list(pool.map(lambda k: fit_shard(k, a, "ac/campaign.py", f"{ROOT}/ac/campaign-fits-{k}.log"), range(a.workers)))
+    elif name == "ac-milps":
+        run(uv(f"{HERE}/ac/campaign.py", "milps", i, n), cores_spec=a.cores, log=f"{ROOT}/ac/campaign-milps-{i}.log")
+    elif name == "ac-score":
+        run(uv(f"{HERE}/ac/campaign.py", "score"), cores_spec=a.cores, log=f"{ROOT}/ac/score.log")
     elif name == "score":
         run(uv(f"{HERE}/campaign.py", "score"), cores_spec=a.cores, log=f"{ROOT}/campaign-w{a.w:g}-score.log")
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=("pools", "truth", "fits", "milps", "saa", "score"))
+    p.add_argument("stage", choices=("pools", "truth", "fits", "milps", "saa", "score", "ac-fits", "ac-milps", "ac-score"))
     p.add_argument("--w", type=float, default=10.0, help="weight of the failure term in the TPM loss (0: joint MLE)")
     p.add_argument("--cores", help="cores to pin to, e.g. 60-69 (default: unpinned)")
     p.add_argument("--workers", type=int, default=3, help="GPU fit shards / simulation workers")
