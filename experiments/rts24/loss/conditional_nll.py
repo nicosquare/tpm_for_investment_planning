@@ -11,12 +11,12 @@ from tpm_for_investment_planning.case_b import model, rts24
 
 ROOT = Path("data/case_b/rts24")
 val = rts24.load_pool(ROOT / "val-s20")
-rows = model.rows_tensor(val, sorted(val.day.unique())[:200], candidates=rts24.CANDIDATES)
-event, decisions = len(rts24.CANDIDATES), tuple(range(len(rts24.CANDIDATES)))
+rows = model.rows_tensor(val, sorted(val.day.unique())[:200], candidates=rts24.CANDIDATES_DC)
+event, decisions = len(rts24.CANDIDATES_DC), tuple(range(len(rts24.CANDIDATES_DC)))
 out = []
 for folder in sorted(glob.glob(str(ROOT / "campaign/days-1000/trial-[0-4]"))) + sorted(glob.glob(str(ROOT / "conditional/w*/trial-*"))):
     meta = json.loads(Path(folder, "fit.json").read_text())
-    m = build_categorical_mixture(model.model_config(128, uncertainty="6h", candidates=rts24.CANDIDATES, widths=rts24.WIDTHS), device="cpu")
+    m = build_categorical_mixture(model.model_config(128, uncertainty="6h", candidates=rts24.CANDIDATES_DC, widths=rts24.WIDTHS), device="cpu")
     m.load_state_dict(torch.load(Path(folder, "model.pt"), map_location="cpu"))
     with torch.no_grad():
         joint = -m.log_prob(rows).mean().item()

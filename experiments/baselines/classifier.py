@@ -74,11 +74,11 @@ def case_b():
 def case_rts24():
     from tpm_for_investment_planning.case_b import garver, model, rts24
     pool = rts24.load_pool("data/case_b/rts24/train-s10")[["day", "config_index", "failure"]]
-    configs = garver.configurations(rts24.CANDIDATES)
-    levels = [m + 1 for m in rts24.CANDIDATES.values()]
-    plans = np.array([[c[k] for k in rts24.CANDIDATES] for c in configs])
+    configs = garver.configurations(rts24.CANDIDATES_DC)
+    levels = [m + 1 for m in rts24.CANDIDATES_DC.values()]
+    plans = np.array([[c[k] for k in rts24.CANDIDATES_DC] for c in configs])
     truth = pd.read_csv("data/case_b/rts24/truth_summary.csv").sort_values("config_index").reset_index(drop=True)
-    validation = rts24.empirical_risk(rts24.load_pool("data/case_b/rts24/val-s20"))
+    validation = rts24.empirical_risk(rts24.load_pool("data/case_b/rts24/val-s20"), rts24.CANDIDATES_DC)
 
     def counts(k, t):
         rows = pool[pool.day.isin(set(model.training_days(pool, k, t)))]

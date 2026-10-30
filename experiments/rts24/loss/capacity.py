@@ -23,7 +23,7 @@ if __name__ == "__main__":
         c, t = int(sys.argv[2]), int(sys.argv[3])
         out = OUT / f"C{c}/trial-{t}"
         if not (out / "fit.json").exists():
-            meta = rts24.fit_run(ROOT / "train-s10", ROOT / "val-s20", 1000, out, trial=t, components=c)
+            meta = rts24.fit_run(ROOT / "train-s10", ROOT / "val-s20", 1000, out, trial=t, components=c, candidates=rts24.CANDIDATES_DC)
             print(out, meta["selected"], round(meta["fit_seconds"]), flush=True)
     elif stage == "milps":
         from tpm_for_investment_planning.case_b.milp import solve
@@ -36,7 +36,7 @@ if __name__ == "__main__":
                     print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
     elif stage == "score":
         from tpm_for_investment_planning.case_a.evaluate import wilson
-        plans = garver.configurations(rts24.CANDIDATES)
+        plans = garver.configurations(rts24.CANDIDATES_DC)
         truth = rts24.load_pool(ROOT / "truth-s0").groupby("config_index").failure.agg(["sum", "size"]).reindex(range(len(plans)))
         p = (truth["sum"] / truth["size"]).to_numpy()
         lohi = np.array([wilson(int(a), int(b)) for a, b in zip(truth["sum"], truth["size"])])

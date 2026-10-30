@@ -16,7 +16,7 @@ import pandas as pd
 
 from tpm_for_investment_planning.case_b import garver, model, rts24
 
-ROOT = Path("data/case_b/rts24")
+ROOT = Path("data/case_b/rts24-864")
 W = float(os.environ.get("W", 0))
 SAA_OUT = ROOT / "campaign"
 OUT = SAA_OUT if not W else ROOT / f"campaign-w{W:g}"
@@ -95,7 +95,7 @@ if __name__ == "__main__":
         for chunk in range(4):
             val_days += [(20, d) for d in rts24.day_summaries(20, chunk).index]
         for k, t in jobs(lambda k: range(10) if k <= 100 else range(5), shard):
-            folder = OUT / f"days-{k}" / f"trial-{t}"
+            folder = SAA_OUT / f"days-{k}" / f"trial-{t}"  # SAA does not depend on w
             if all((folder / f"{name}-eps{eps:g}.json").exists() for name in ("saa", "saac") for eps in EPS):
                 continue
             loads, avail = inputs(training_days(k, t), 10)

@@ -85,17 +85,26 @@ def solar_cf(ghi):
 # bus 21, each of twice the retired capacity. Unexpanded, about 17% of days fail; eps 0.10 / 0.05 / 0.01 need plans of
 # cost 66 / 120 / 272 among the candidates (300-day enumeration), eps 0.01 for the winter peaks without wind or sun.
 SOUTH_RETIRED, NORTH_RETIRED, SOLAR_BUS, WIND_BUS = 0.4, 0.1, 2, 21
-# pre-screened candidates: the eps 0.01 plan of a backward elimination plus 11-13 (the greedy path's strongest step);
-# 9-12 up to 2 circuits, the others yes/no -> 2^9 x 3 = 1,536 plans
-CANDIDATES = {"3-24": 1, "4-9": 1, "6-10": 1, "8-9": 1, "9-12": 2, "10-11": 1, "11-13": 1, "12-13": 1, "14-16": 1, "16-17": 1}
+# DC pre-screen (25 Oct): the eps 0.01 plan of a backward elimination in DC plus 11-13 (the greedy path's strongest
+# step); 9-12 up to 2 circuits, the others yes/no -> 2^9 x 3 = 1,536 plans. Its campaign and the studies built on it
+# (baselines, margin, loss, AC probes) are in data/case_b/rts24/.
+CANDIDATES_DC = {"3-24": 1, "4-9": 1, "6-10": 1, "8-9": 1, "9-12": 2, "10-11": 1, "11-13": 1, "12-13": 1, "14-16": 1, "16-17": 1}
+# The instance since 29 Oct, for the DC and the AC campaigns (data/case_b/rts24-864/): the same backward elimination
+# run under AC (experiments/rts24/ac/backward_ac.py; notes/case_b_rts24_design.md, "AC pre-screen rule"); 4-9, 6-10 and
+# 7-8 up to 2 circuits, the others yes/no -> 3^3 x 2^5 = 864 plans
+CANDIDATES = {"4-9": 2, "6-10": 2, "7-8": 2, "9-12": 1, "10-11": 1, "14-16": 1, "16-17": 1, "17-18": 1}
 
 
-def transition(candidates: dict[str, int] | None = None) -> Network:
-    """The calibrated RTS-24: Fang and Hill's x 3 scenario with the transition retirements and hubs above."""
-    base = network()
-    gen = {b: mw * (1 - (SOUTH_RETIRED if b <= 10 else NORTH_RETIRED)) for b, mw in base.gen_max_mw.items()}
-    solar = 2 * SOUTH_RETIRED * sum(mw for b, mw in base.gen_max_mw.items() if b <= 10)
-    wind_mw = 2 * NORTH_RETIRED * sum(mw for b, mw in base.gen_max_mw.items() if b > 10)
+def transition(candidates: dict[str, int] | None = None, scale: float = SCALE, south: float = SOUTH_RETIRED,
+               north: float = NORTH_RETIRED) -> Network:
+    """The calibrated RTS-24: Fang and Hill's network at load and generation x ``scale``, the south (buses 1-10) retiring
+    a share ``south`` of its thermal capacity for a solar hub at bus 2 and the north a share ``north`` for a wind hub at
+    bus 21, each of twice the retired capacity. Defaults: the x 3 scenario above; the native-load instance (28 Oct,
+    notes/case_b_rts24_design.md) uses scale 1 with its own calibrated shares."""
+    base = network(scale=scale)
+    gen = {b: mw * (1 - (south if b <= 10 else north)) for b, mw in base.gen_max_mw.items()}
+    solar = 2 * south * sum(mw for b, mw in base.gen_max_mw.items() if b <= 10)
+    wind_mw = 2 * north * sum(mw for b, mw in base.gen_max_mw.items() if b > 10)
     return Network(base.buses, base.load_mw, gen, base.corridors, CANDIDATES if candidates is None else candidates,
                    {"wind": (WIND_BUS, wind_mw), "solar": (SOLAR_BUS, solar)}, base.base_mva)
 
@@ -113,14 +122,14 @@ def day_inputs(net: Network, seed: int, chunk: int, chunk_days: int = 500):
     return temperature.index, {b: f.to_numpy() for b, f in loads.items()}, avail
 
 
-def _pool_job(out: str, seed: int, chunk: int, batch: int, size: int, days: int | None = None) -> str:
+def _pool_job(out: str, seed: int, chunk: int, batch: int, size: int, days: int | None = None, candidates=None) -> str:
     import pandas as pd
     from pathlib import Path
     from . import garver, network as dispatch
     path = Path(out) / f"seed-{seed}" / f"chunk-{chunk:03d}" / f"batch-{batch:03d}.parquet"
     if path.exists():
         return str(path)
-    net = transition()
+    net = transition(candidates)
     plans = garver.configurations(net.candidates)[batch * size:(batch + 1) * size]
     dates, loads, avail = day_inputs(net, seed, chunk)
     if days is not None:
@@ -134,14 +143,16 @@ def _pool_job(out: str, seed: int, chunk: int, batch: int, size: int, days: int 
     return str(path)
 
 
-def run_pool(out, seed: int, chunks, *, size: int = 64, workers: int = 10, shard=(0, 1), days: int | None = None) -> None:
-    """Every candidate plan on the given chunks of weather days with load draw SEED (full coverage), in batches of
-    SIZE plans; existing batch files are skipped; shard (i, n) runs every n-th job from i."""
+def run_pool(out, seed: int, chunks, *, size: int = 64, workers: int = 10, shard=(0, 1), days: int | None = None,
+             candidates=None) -> None:
+    """Every candidate plan (``candidates``, default CANDIDATES) on the given chunks of weather days with load draw
+    SEED (full coverage), in batches of SIZE plans; existing batch files are skipped; shard (i, n) runs every n-th job
+    from i."""
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
     from . import garver
-    batches = -(-len(garver.configurations(CANDIDATES)) // size)
-    jobs = [(str(out), seed, c, b, size, days) for c in chunks for b in range(batches)][shard[0]::shard[1]]
+    batches = -(-len(garver.configurations(candidates or CANDIDATES)) // size)
+    jobs = [(str(out), seed, c, b, size, days, candidates) for c in chunks for b in range(batches)][shard[0]::shard[1]]
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
         for done in pool.map(_pool_job, *zip(*jobs)):
             print(done, flush=True)
@@ -184,13 +195,14 @@ def load_pool(pool):
     return rows
 
 
-def empirical_risk(rows):
-    """Failure frequency per plan, in configurations(CANDIDATES) order."""
+def empirical_risk(rows, candidates=None):
+    """Failure frequency per plan, in configurations(candidates) order (default CANDIDATES)."""
     from . import garver
-    return rows.groupby("config_index").failure.mean().reindex(range(len(garver.configurations(CANDIDATES)))).to_numpy()
+    return rows.groupby("config_index").failure.mean().reindex(range(len(garver.configurations(candidates or CANDIDATES)))).to_numpy()
 
 
-def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, components: int = 128, conditional_weight: float = 0.0) -> dict:
+def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, components: int = 128, conditional_weight: float = 0.0,
+            candidates=None) -> dict:
     """TPM on DAYS days of the training pool (trial 0: the first days, t: a seed-t draw), checkpoint chosen on the
     validation pool's per-plan failure rate; writes model.pt, risk.csv, fit.json (instance "rts24")."""
     import json, time
@@ -198,16 +210,16 @@ def fit_run(train_pool, val_pool, days: int, out, trial: int = 0, components: in
     import pandas as pd
     import torch
     from . import garver, model
-    out = Path(out)
+    out, cands = Path(out), candidates or CANDIDATES
     device = "cuda" if torch.cuda.is_available() else "cpu"
     train = load_pool(train_pool)
-    rows = model.rows_tensor(train, model.training_days(train, days, trial), candidates=CANDIDATES).to(device)
+    rows = model.rows_tensor(train, model.training_days(train, days, trial), candidates=cands).to(device)
     started = time.perf_counter()
-    fitted, best, history = model.fit(rows, empirical_risk(load_pool(val_pool)), components=components, uncertainty="6h",
-                                      candidates=CANDIDATES, widths=WIDTHS, conditional_weight=conditional_weight)
+    fitted, best, history = model.fit(rows, empirical_risk(load_pool(val_pool), cands), components=components, uncertainty="6h",
+                                      candidates=cands, widths=WIDTHS, conditional_weight=conditional_weight)
     out.mkdir(parents=True, exist_ok=True)
-    plans = garver.configurations(CANDIDATES)
-    pd.DataFrame([{**p, "config_index": k, "tpm_p": r} for k, (p, r) in enumerate(zip(plans, model.conditional_risk(fitted, None, CANDIDATES)))]
+    plans = garver.configurations(cands)
+    pd.DataFrame([{**p, "config_index": k, "tpm_p": r} for k, (p, r) in enumerate(zip(plans, model.conditional_risk(fitted, None, cands)))]
                  ).to_csv(out / "risk.csv", index=False)
     torch.save(fitted.state_dict(), out / "model.pt")
     meta = dict(instance="rts24", train_pool=str(train_pool), val_pool=str(val_pool), days=days, rows=len(rows), trial=trial,
