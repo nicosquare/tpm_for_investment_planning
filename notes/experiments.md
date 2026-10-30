@@ -99,7 +99,7 @@ event.
 - **Tie-break (canonical, every case).** A second stage with the cost fixed at its optimum minimizes the number of
   shortfall days, then the unserved or shed energy, in the remaining time. Implemented in the transmission cases; not
   applied in Case A (section 1.2).
-- **Conservative SAA (every case; Case A to run).** Luedtke & Ahmed (2008), with $\alpha$ chosen as in Pagnoncelli, Ahmed & Shapiro
+- **Conservative SAA (every case).** Luedtke & Ahmed (2008), with $\alpha$ chosen as in Pagnoncelli, Ahmed & Shapiro
   (2009): SAA at $\alpha \in \{\varepsilon/4, \varepsilon/2, \varepsilon\}$; each plan is simulated on $K$ further
   independent days (validation pool, seed 1000 + trial) and the cheapest with a shortfall rate $\le \varepsilon$ is kept
   (none: no plan). It uses $2K$ days.
@@ -164,6 +164,11 @@ event.
 - **SAA stays solvable:** 1.5 s at 50 days, about 37 min at 2,000 (3 of 15 at the limit). SAA catches up at ε 0.10
   from 1,000 days.
 - **TPM MILP:** median about 5 s, longest 12 s.
+- **Conservative SAA** (10 trials per K, 50-1,000 days; 2K days each, K for SAA and K for validation): safe in 108 of
+  150 decisions (ε 0.05: 44 of 50; 0.10: 43; 0.01: 21, with 9 no plan and 14 unsafe), median premium 7-10%. On trials
+  0-9 it is safe at least as often as TPM and SAA in every cell (ε 0.05: 0.8-1.0 against TPM 0.7-0.9 and SAA 0.3-0.6;
+  ε 0.10: 0.6-1.0 against 0.6-0.8 and 0.2-0.9), so in Case A, where SAA stays solvable, validating SAA's candidates on
+  K extra days is the strongest baseline (`notebooks/case_a_results.ipynb`, section 3).
 
 ### 1.5 Claims and caveats
 
