@@ -26,7 +26,7 @@ Status: Case A, Garver (DC and AC), RTS-24 (DC) and the TPM reliability margin (
 - **SAA trials.** TPM: 30 per K everywhere. SAA and conservative SAA: 30 up to 100 days (RTS-24: 10) and 5 from 200
   days. Above 200 days the SAA solves in the transmission cases mostly end at the one-hour limit with no plan, so more
   trials would add hours of solver time and no information; the paper reports n per cell and the share at the limit.
-  Conservative SAA is a baseline in every case: run in Garver and RTS-24; in Case A to run (10 trials per K, K up to
+  Conservative SAA is a baseline in every case: run in Garver, RTS-24 and Case A (Case A: 10 trials per K, K up to
   1,000, validation days from the 1,000-day validation pool).
 - **Reliability-margin TPM** (section 6) is in the paper; the text must explain why the margin is introduced (the
   learned risk errs both ways, and the margin validates the plan on the same extra days conservative SAA uses).
