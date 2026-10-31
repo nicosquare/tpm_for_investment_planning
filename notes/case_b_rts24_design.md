@@ -308,3 +308,13 @@ the same order: 43 plans (config indices 110,116,126,133,142,148,156,158,159,164
 244,253,255,268,284,285,286,287,412,428,436,444,446,447,476,524,532,540,542,574,828,830,831,860; about 800 x 43
 plan-days, about 7 h on 10 cores). ε 0.01 needs none: the best plan's interval (4.0%, 1,000 days) lies above it. Plans
 returned only by SAA decisions still to come get the same rule after the DC SAA ends. Scores are then recomputed.
+
+**Stage 3 outcome and AC truth, stage 4 (31 Oct, fixed before running).** After stage 3 the TPM-AC's share safe at
+ε 0.10 dips at 200-500 days (0.27, 0.17) because it often returns plan 108 (cost 120): 8.2% on 1,000 days, interval
+6.7-10.1%, so "indistinguishable" although very likely feasible and cheaper than the current optimum (plan 140, cost 136,
+7.2%). Rule: every returned plan whose verdict is "indistinguishable" and whose upper bound is within 1 point of its ε
+goes to the first 2,000 days of the same order: 15 plans (108, 148 at ε 0.10; 159, 191, 223, 254, 255, 286, 287, 446,
+447, 542, 574, 830, 831 at ε 0.05, rates 3.7-4.5%; about 3 h on 10 cores). Scores are then recomputed; the optimum
+follows the same definition (cheapest plan whose interval lies below ε). Reporting: only 1,000 training days carry AC
+labels, so at K = 1,000 every trial trains on the same days (one decision, reported as n = 1) and at K = 500 two trials
+share about half their days.
