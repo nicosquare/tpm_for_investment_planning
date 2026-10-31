@@ -318,3 +318,9 @@ goes to the first 2,000 days of the same order: 15 plans (108, 148 at ε 0.10; 1
 follows the same definition (cheapest plan whose interval lies below ε). Reporting: only 1,000 training days carry AC
 labels, so at K = 1,000 every trial trains on the same days (one decision, reported as n = 1) and at K = 500 two trials
 share about half their days.
+
+**Stage 4 outcome and AC truth, stage 5 (31 Oct, fixed before running).** On 2,000 days plan 108 fails 9.1% (7.9-10.4%):
+a genuine borderline plan, so the ε 0.10 dip at 200-500 days stays and the optimum stays at cost 136. At ε 0.05 eight of
+the thirteen plans now lie below 5% (3.6-3.9%) and ε 0.05 becomes feasible under AC (optimum cost 238); only ε 0.01 has
+no plan. Stage 5 confirms that optimum: every plan cheaper than 238 with a point rate at or below 5% goes to 2,000 days.
+Two plans qualify, 158 and 222 (cost 222, 4.7-4.8% on 1,000 days). Scores are then recomputed.
