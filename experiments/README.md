@@ -39,6 +39,8 @@ numbers quoted in their text.
 - **RTS-24 under AC:** `rts24/ac/reactive.py bound | sites | check | extend | diagnose`, then `backward_ac.py` (the
   864-plan `case_b.rts24.CANDIDATES`); rules and outcomes in `notes/case_b_rts24_design.md`; notebook
   `notebooks/case_b_rts24_ac.ipynb`.
+- **RTS-24 results (864 plans, DC and AC):** `notebooks/case_b_rts24_864.ipynb` (reads `campaign-w10/scores.csv` and
+  `ac/scores.csv`).
 - **RTS-24 loss:** `rts24/loss/capacity.py`, `learned.py`, `conditional.py` (each `fit ...` then `score`),
   `conditional_nll.py`.
 - **Baselines:** `baselines/classifier.py run CASE` (a, b, rts24); `baselines/shift.py prep CASE`, `run CASE SHIFT`;
