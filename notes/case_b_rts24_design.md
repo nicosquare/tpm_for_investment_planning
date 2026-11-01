@@ -324,3 +324,13 @@ a genuine borderline plan, so the ε 0.10 dip at 200-500 days stays and the opti
 the thirteen plans now lie below 5% (3.6-3.9%) and ε 0.05 becomes feasible under AC (optimum cost 238); only ε 0.01 has
 no plan. Stage 5 confirms that optimum: every plan cheaper than 238 with a point rate at or below 5% goes to 2,000 days.
 Two plans qualify, 158 and 222 (cost 222, 4.7-4.8% on 1,000 days). Scores are then recomputed.
+
+**Stage 5 outcome, AC labels to 2,000 days and AC truth stage 6 (1 Nov, fixed before running).** On 2,000 days plans
+158 and 222 fail 4.6% (3.8-5.6%) and 4.4% (3.6-5.4%): still indistinguishable at ε 0.05, so the AC optima stay
+{0.01: none, 0.05: 238, 0.10: 136}. To give K = 500 and 1,000 distinct trials, the AC labels now cover the 2,000-day
+training pool (training positions 1,000-1,999 labelled on ciai, job 356883; the first 1,100 days unchanged), and the AC
+campaign draws trial t from the same 2,000 days as the DC campaign, so every method of a trial trains on the same days.
+The 1,000-day campaign is kept in `ac/campaign-pool1000/`. Stage 6 applies the stage-3 rule to the plans the completed
+DC SAA returns: 735 and 863 (6.0%, 3.5-10.2% on 200 days) go to 1,000 days; 4, 16, 20, 32 and 48 are unsafe at every
+ε at 200 days (lower bound at least 16.8%) and stay. Plans the refitted TPM-AC returns get the same rule after its
+rescore.
