@@ -334,3 +334,10 @@ The 1,000-day campaign is kept in `ac/campaign-pool1000/`. Stage 6 applies the s
 DC SAA returns: 735 and 863 (6.0%, 3.5-10.2% on 200 days) go to 1,000 days; 4, 16, 20, 32 and 48 are unsafe at every
 ε at 200 days (lower bound at least 16.8%) and stay. Plans the refitted TPM-AC returns get the same rule after its
 rescore.
+
+**Refit outcome and AC truth, stage 7 (1 Nov, fixed before running).** The refitted AC campaign (630 MILPs, done 17:21)
+and the completed DC SAA scored under AC. Stage 6 put 735 and 863 at 4.2% (3.1-5.6%) and 3.7% (2.7-5.1%) on 1,000 days.
+Stage 7 applies the stage-3 and stage-4 rules to every decision: (a) returned plans with verdict "indistinguishable" and
+fewer than 1,000 truth days go to 1,000 days: 14 plans (109, 111, 134, 141, 180, 206, 237, 430, 460, 525, 543, 716,
+766, 862); (b) then returned plans with verdict "indistinguishable" whose upper bound is within 1 point of their ε go to
+2,000 days: now 735 and 863 (ε 0.05), plus any plan that (a) puts there. Scores are then recomputed.
