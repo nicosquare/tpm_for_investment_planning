@@ -300,3 +300,50 @@ to 6.0%: config indices 0,96,128,416,112,100,144,132,420,108,140,236,124,220,252
 every ε. Plans returned by the AC campaign's decisions whose interval still contains their ε get more days after the
 campaign, as Garver-AC. (At 200 days no plan is at or below 5%; the all-projects plan is at 6%, against 2% in the
 pre-screen's 300 days.)
+
+**AC truth, stage 3 (30 Oct, fixed before running).** After the AC campaign (fits and MILPs done 30 Oct, 20:03) a first
+`ac/campaign.py score` (DC SAA still running) left decisions whose plan's interval contains their ε. Every plan returned
+at ε 0.05 or 0.10 with verdict "indistinguishable" and fewer than 1,000 truth days is extended to the first 1,000 days of
+the same order: 43 plans (config indices 110,116,126,133,142,148,156,158,159,164,165,172,174,190,191,204,205,223,238,
+244,253,255,268,284,285,286,287,412,428,436,444,446,447,476,524,532,540,542,574,828,830,831,860; about 800 x 43
+plan-days, about 7 h on 10 cores). ε 0.01 needs none: the best plan's interval (4.0%, 1,000 days) lies above it. Plans
+returned only by SAA decisions still to come get the same rule after the DC SAA ends. Scores are then recomputed.
+
+**Stage 3 outcome and AC truth, stage 4 (31 Oct, fixed before running).** After stage 3 the TPM-AC's share safe at
+ε 0.10 dips at 200-500 days (0.27, 0.17) because it often returns plan 108 (cost 120): 8.2% on 1,000 days, interval
+6.7-10.1%, so "indistinguishable" although very likely feasible and cheaper than the current optimum (plan 140, cost 136,
+7.2%). Rule: every returned plan whose verdict is "indistinguishable" and whose upper bound is within 1 point of its ε
+goes to the first 2,000 days of the same order: 15 plans (108, 148 at ε 0.10; 159, 191, 223, 254, 255, 286, 287, 446,
+447, 542, 574, 830, 831 at ε 0.05, rates 3.7-4.5%; about 3 h on 10 cores). Scores are then recomputed; the optimum
+follows the same definition (cheapest plan whose interval lies below ε). Reporting: only 1,000 training days carry AC
+labels, so at K = 1,000 every trial trains on the same days (one decision, reported as n = 1) and at K = 500 two trials
+share about half their days.
+
+**Stage 4 outcome and AC truth, stage 5 (31 Oct, fixed before running).** On 2,000 days plan 108 fails 9.1% (7.9-10.4%):
+a genuine borderline plan, so the ε 0.10 dip at 200-500 days stays and the optimum stays at cost 136. At ε 0.05 eight of
+the thirteen plans now lie below 5% (3.6-3.9%) and ε 0.05 becomes feasible under AC (optimum cost 238); only ε 0.01 has
+no plan. Stage 5 confirms that optimum: every plan cheaper than 238 with a point rate at or below 5% goes to 2,000 days.
+Two plans qualify, 158 and 222 (cost 222, 4.7-4.8% on 1,000 days). Scores are then recomputed.
+
+**Stage 5 outcome, AC labels to 2,000 days and AC truth stage 6 (1 Nov, fixed before running).** On 2,000 days plans
+158 and 222 fail 4.6% (3.8-5.6%) and 4.4% (3.6-5.4%): still indistinguishable at ε 0.05, so the AC optima stay
+{0.01: none, 0.05: 238, 0.10: 136}. To give K = 500 and 1,000 distinct trials, the AC labels now cover the 2,000-day
+training pool (training positions 1,000-1,999 labelled on ciai, job 356883; the first 1,100 days unchanged), and the AC
+campaign draws trial t from the same 2,000 days as the DC campaign, so every method of a trial trains on the same days.
+The 1,000-day campaign is kept in `ac/campaign-pool1000/`. Stage 6 applies the stage-3 rule to the plans the completed
+DC SAA returns: 735 and 863 (6.0%, 3.5-10.2% on 200 days) go to 1,000 days; 4, 16, 20, 32 and 48 are unsafe at every
+ε at 200 days (lower bound at least 16.8%) and stay. Plans the refitted TPM-AC returns get the same rule after its
+rescore.
+
+**Refit outcome and AC truth, stage 7 (1 Nov, fixed before running).** The refitted AC campaign (630 MILPs, done 17:21)
+and the completed DC SAA scored under AC. Stage 6 put 735 and 863 at 4.2% (3.1-5.6%) and 3.7% (2.7-5.1%) on 1,000 days.
+Stage 7 applies the stage-3 and stage-4 rules to every decision: (a) returned plans with verdict "indistinguishable" and
+fewer than 1,000 truth days go to 1,000 days: 14 plans (109, 111, 134, 141, 180, 206, 237, 430, 460, 525, 543, 716,
+766, 862); (b) then returned plans with verdict "indistinguishable" whose upper bound is within 1 point of their ε go to
+2,000 days: now 735 and 863 (ε 0.05), plus any plan that (a) puts there. Scores are then recomputed.
+
+**Stage 7 outcome (1 Nov).** (a) put 109, 180 (ε 0.10) and 543, 735, 766, 862, 863 (ε 0.05) within 1 point of ε; on
+2,000 days 543, 735, 862 and 863 lie below 5% (3.6-4.0%, upper bounds 4.5-5.0%), 766 stays indistinguishable (4.2%,
+3.4-5.1%), 109 and 180 stay indistinguishable at ε 0.10 (9.2%, 9.6%). No returned plan meets either rule any more; the AC
+optima stay {0.01: none, 0.05: 238, 0.10: 136}. Final scores in `ac/scores.csv` and `campaign-w10/scores.csv`; results in
+`notebooks/case_b_rts24_864.ipynb`.

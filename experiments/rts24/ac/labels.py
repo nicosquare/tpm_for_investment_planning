@@ -1,6 +1,7 @@
 """AC labels of the RTS-24 instance (864 plans, rts24.CANDIDATES), as Garver-AC (experiments/garver_ac/labels.py): every
-plan on the first 100 days of the validation pool (load draw 20; checkpoint selection) and the first 1,000 days of the
-training pool (load draw 10; the DC campaign's trial 0 uses the first K days, so every K <= 1,000 is covered exactly).
+plan on the first 100 days of the validation pool (load draw 20; checkpoint selection) and the first 2,000 days of the
+training pool (load draw 10; the DC campaign's 2,000-day pool, so AC trials draw from the same days as DC trials; days
+1,000-1,999 added 31 Oct so K = 500 and 1,000 get distinct trials).
 A day fails when the AC OPF (acopf.rts24_shed_mw, Ipopt) sheds more than 1% of its energy or an hour does not converge.
 Order: validation days first, then training days in increasing order (small K usable early).
 
@@ -14,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 OUT = Path("data/case_b/rts24-864/ac/labels")
-JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in range(1000)]
+JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in range(2000)]
 
 
 def day_job(job):
