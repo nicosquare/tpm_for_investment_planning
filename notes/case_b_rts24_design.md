@@ -341,3 +341,9 @@ Stage 7 applies the stage-3 and stage-4 rules to every decision: (a) returned pl
 fewer than 1,000 truth days go to 1,000 days: 14 plans (109, 111, 134, 141, 180, 206, 237, 430, 460, 525, 543, 716,
 766, 862); (b) then returned plans with verdict "indistinguishable" whose upper bound is within 1 point of their ε go to
 2,000 days: now 735 and 863 (ε 0.05), plus any plan that (a) puts there. Scores are then recomputed.
+
+**Stage 7 outcome (1 Nov).** (a) put 109, 180 (ε 0.10) and 543, 735, 766, 862, 863 (ε 0.05) within 1 point of ε; on
+2,000 days 543, 735, 862 and 863 lie below 5% (3.6-4.0%, upper bounds 4.5-5.0%), 766 stays indistinguishable (4.2%,
+3.4-5.1%), 109 and 180 stay indistinguishable at ε 0.10 (9.2%, 9.6%). No returned plan meets either rule any more; the AC
+optima stay {0.01: none, 0.05: 238, 0.10: 136}. Final scores in `ac/scores.csv` and `campaign-w10/scores.csv`; results in
+`notebooks/case_b_rts24_864.ipynb`.
