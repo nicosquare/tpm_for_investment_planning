@@ -117,7 +117,8 @@ if __name__ == "__main__":
         lohi = np.array([wilson(int(a), int(b)) for a, b in zip(truth["sum"], truth["size"])])
         net = rts24.transition()
         cost = np.array([net.cost(x) for x in PLANS])
-        optimum = {eps: cost[lohi[:, 1] <= eps].min() for eps in EPS}  # cheapest plan safe with confidence
+        optimum = {eps: cost[lohi[:, 1] <= eps].min() if (lohi[:, 1] <= eps).any() else np.nan for eps in EPS}  # cheapest plan safe with confidence; nan: none
+        print("DC optimum (cheapest plan with interval below eps):", optimum, "best plan", p.min().round(4), lohi[p.argmin()].round(4), flush=True)
         rows = []
         paths = [*OUT.glob("days-*/trial-*/milp-eps*.json"), *SAA_OUT.glob("days-*/trial-*/saa-eps*.json"),
                  *SAA_OUT.glob("days-*/trial-*/saac-eps*.json")]
