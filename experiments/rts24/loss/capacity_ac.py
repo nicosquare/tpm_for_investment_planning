@@ -106,12 +106,19 @@ def fit_one(job, train, validation, test):
 
 
 def run(shard, shards):
+    import os
+    if os.environ.get("GPU_FRACTION"):  # cap this process on a GPU shared with another shard
+        torch.cuda.set_per_process_memory_fraction(float(os.environ["GPU_FRACTION"]))
     campaign = _campaign()
     train = campaign.frame("train")
     validation = rts24.empirical_risk(campaign.frame("val"))
     test = model.rows_tensor(heldout_frame(), candidates=rts24.CANDIDATES)
     for job in JOBS[shard::shards]:
-        fit_one(job, train, validation, test)
+        try:
+            fit_one(job, train, validation, test)
+        except torch.cuda.OutOfMemoryError:  # shared GPU: skip, a later run of the same shard redoes it (resumable)
+            print("OOM, skipped", job, flush=True)
+            torch.cuda.empty_cache()
 
 
 def milps(shard, shards):
