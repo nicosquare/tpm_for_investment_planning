@@ -1,10 +1,11 @@
 """RTS-24 AC capacity ablation (1 Nov, supervisor's request): model size against fitting error on the AC labels, for the
-shallow mixture (C components) and LearnSPN structures (case_b.learned), both trained on joint NLL + W x NLL(failure | plan).
+shallow mixture (C components), LearnSPN structures (case_b.learned) and random EiNets (2 Nov), all trained on joint NLL + W x NLL(failure | plan).
 Same training days as the AC campaign (model.training_days on the 2,000 labelled days), checkpoint on the 100 AC
 validation days. Every fit records its parameter count, the training NLL per row and the held-out NLL per row on the
 first 200 AC reference days under all 864 plans (truth.py's nested order).
 
   run SHARD N      fits of JOBS[SHARD::N] (one process per GPU) -> ac/capacity/<model>/days-K/trial-T (risk.csv, fit.json)
+  einet SHARD N    the EiNet fits (EINET_JOBS[SHARD::N]), same outputs
   milps SHARD N    TPM MILPs of the shallow fits at K = 1,000 (eps 0.05, 0.10): MILP size and solve time against C
   score            risk error against the AC reference, held-out NLL, decisions by enumerating the model's risk
                    (cheapest plan with model risk <= eps, as the exact-risk MILP) and verdicts -> ac/capacity/scores.csv
@@ -31,6 +32,10 @@ JOBS = ([("shallow", c, k, t, 10.0) for c in SHALLOW for k in SIZES for t in TRI
         + [("learnspn", n, k, t, 10.0) for n in LEARNSPN for k in SIZES for t in TRIALS]
         + [("learnspn", n, 1000, t, 0.0) for n in LEARNSPN for t in TRIALS])  # w = 0: the 26 Oct (DC) setting
 JOBS = sorted(JOBS, key=lambda j: (j[2], j[0] == "learnspn"))  # small K first: early curves
+# EiNet (2 Nov): random top-down Linsum structure of depth 3, lowered to a scalar SPN (sp-tpm.tensorized); widths give
+# 276-27,456 parameters, the shallow range. A separate job list, so the running shards keep their partition of JOBS.
+EINET = {"d3-w4": (3, 4), "d3-w16": (3, 16), "d3-w32": (3, 32), "d3-w64": (3, 64)}
+EINET_JOBS = [("einet", n, k, t, 10.0) for k in (200, 1000) for n in EINET for t in TRIALS]
 
 
 def _campaign():
@@ -53,6 +58,36 @@ def heldout_frame():
     plans = pd.DataFrame(garver.configurations(rts24.CANDIDATES))
     return pd.concat([t.reset_index(drop=True), plans.loc[t.config_index].reset_index(drop=True),
                       u.loc[t.date].reset_index(drop=True)], axis=1)
+
+
+def einet(rows, depth, width, seed):
+    """Random EiNet over [plan levels, failure, uncertainty]; each Gaussian leaf starts at its variable's mean (plus half a
+    standard deviation of noise) and standard deviation, since SPFlow's default (0, 1) is far off the demand blocks' scale."""
+    from spflow.modules.leaves import Bernoulli, Categorical, Normal
+    from spflow.zoo.einet import Einet
+    from tpm.tensorized import lower_linsum_einet
+    C, first = rts24.CANDIDATES, len(rts24.CANDIDATES) + 1
+    default = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        torch.manual_seed(seed)
+        leaves = [Categorical([i], out_channels=width, num_repetitions=1, K=m + 1) for i, m in enumerate(C.values())]
+        leaves += [Bernoulli([len(C)], out_channels=width, num_repetitions=1),
+                   Normal(list(range(first, rows.shape[1])), out_channels=width, num_repetitions=1)]
+        m = lower_linsum_einet(Einet(leaves, num_classes=1, num_sums=width, num_leaves=width, depth=depth, num_repetitions=1,
+                                     layer_type="linsum", structure="top-down").double())
+    finally:
+        torch.set_default_dtype(default)
+    u = rows[:, first:].double()
+    with torch.no_grad():
+        for leaf in m.modules():
+            if type(leaf).__name__ == "Normal":
+                q = [i - first for i in leaf.scope.query]
+                shape = (len(q),) + (1,) * (leaf.loc.dim() - 1)
+                mu, sd = u[:, q].mean(0).reshape(shape), u[:, q].std(0).reshape(shape)
+                leaf.loc.copy_(mu + 0.5 * sd * torch.randn_like(leaf.loc))
+                leaf.scale = sd.expand_as(leaf.loc).clone()
+    return m
 
 
 def nll(m, rows, family):
@@ -79,6 +114,12 @@ def fit_one(job, train, validation, test):
         m, best, history = model.fit(rows.to(device), validation, components=size, uncertainty="6h", candidates=rts24.CANDIDATES,
                                      widths=rts24.WIDTHS, conditional_weight=w)
         risk = model.conditional_risk(m, None, rts24.CANDIDATES)
+    elif family == "einet":
+        m = einet(rows, *EINET[size], seed=t)
+        extra = dict(structure=dict(depth=EINET[size][0], width=EINET[size][1]), structure_seconds=time.perf_counter() - started)
+        m.to(device)
+        best, history = learned.refine(m, rows.to(device), validation, rts24.CANDIDATES, rts24.WIDTHS, conditional_weight=w)
+        risk = learned.conditional_risk(m, rts24.CANDIDATES)
     else:
         fraction, clusters = LEARNSPN[size]
         m, configuration = learned.learn_structure(rows, rts24.CANDIDATES, min_instances_fraction=fraction,
@@ -105,7 +146,7 @@ def fit_one(job, train, validation, test):
     print(out, record["parameters"], round(seconds), round(record["heldout_nll"], 3), flush=True)
 
 
-def run(shard, shards):
+def run(shard, shards, jobs=None):
     import os
     if os.environ.get("GPU_FRACTION"):  # cap this process on a GPU shared with another shard
         torch.cuda.set_per_process_memory_fraction(float(os.environ["GPU_FRACTION"]))
@@ -113,7 +154,7 @@ def run(shard, shards):
     train = campaign.frame("train")
     validation = rts24.empirical_risk(campaign.frame("val"))
     test = model.rows_tensor(heldout_frame(), candidates=rts24.CANDIDATES)
-    for job in JOBS[shard::shards]:
+    for job in (jobs or JOBS)[shard::shards]:
         try:
             fit_one(job, train, validation, test)
         except torch.cuda.OutOfMemoryError:  # shared GPU: skip, a later run of the same shard redoes it (resumable)
@@ -174,5 +215,6 @@ def score():
 
 if __name__ == "__main__":
     stage = sys.argv[1]
-    {"run": lambda: run(int(sys.argv[2]), int(sys.argv[3])), "milps": lambda: milps(int(sys.argv[2]), int(sys.argv[3])),
+    {"run": lambda: run(int(sys.argv[2]), int(sys.argv[3])), "einet": lambda: run(int(sys.argv[2]), int(sys.argv[3]), EINET_JOBS),
+     "milps": lambda: milps(int(sys.argv[2]), int(sys.argv[3])),
      "score": score}[stage]()
