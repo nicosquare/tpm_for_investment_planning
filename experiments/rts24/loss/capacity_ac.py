@@ -33,8 +33,10 @@ JOBS = ([("shallow", c, k, t, 10.0) for c in SHALLOW for k in SIZES for t in TRI
         + [("learnspn", n, 1000, t, 0.0) for n in LEARNSPN for t in TRIALS])  # w = 0: the 26 Oct (DC) setting
 JOBS = sorted(JOBS, key=lambda j: (j[2], j[0] == "learnspn"))  # small K first: early curves
 # EiNet (2 Nov): random top-down Linsum structure of depth 3, lowered to a scalar SPN (sp-tpm.tensorized); widths give
-# 276-27,456 parameters, the shallow range. A separate job list, so the running shards keep their partition of JOBS.
-EINET = {"d3-w4": (3, 4), "d3-w16": (3, 16), "d3-w32": (3, 32), "d3-w64": (3, 64)}
+# 276-7,584 parameters. Width 64 (27,456) dropped: refinement evaluates EiNets through SPFlow (no compiled evaluator) and
+# fit time grows steeply (width 32: about 1.75 h per fit; 64: an estimated 6-7 h). A separate job list, so the running
+# shards keep their partition of JOBS.
+EINET = {"d3-w4": (3, 4), "d3-w16": (3, 16), "d3-w32": (3, 32)}
 EINET_JOBS = [("einet", n, k, t, 10.0) for k in (200, 1000) for n in EINET for t in TRIALS]
 
 
