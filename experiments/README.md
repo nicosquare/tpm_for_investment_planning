@@ -41,6 +41,8 @@ numbers quoted in their text.
   `notebooks/case_b_rts24_ac.ipynb`.
 - **RTS-24 results (864 plans, DC and AC):** `notebooks/case_b_rts24_864.ipynb` (reads `campaign-w10/scores.csv` and
   `ac/scores.csv`).
+- **RTS-24 capacity ablation (AC, 2 Nov):** `rts24/loss/capacity_ac.py run | einet | milps | score` (shallow C 8-512,
+  LearnSPN, EiNet against training and held-out NLL and risk error); notebook `notebooks/case_b_rts24_capacity.ipynb`.
 - **RTS-24 loss:** `rts24/loss/capacity.py`, `learned.py`, `conditional.py` (each `fit ...` then `score`),
   `conditional_nll.py`.
 - **Baselines:** `baselines/classifier.py run CASE` (a, b, rts24); `baselines/shift.py prep CASE`, `run CASE SHIFT`;
