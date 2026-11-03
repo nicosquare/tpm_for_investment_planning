@@ -83,8 +83,8 @@ def conditional_risk(model, candidates) -> np.ndarray:
     return logs[:, 1].exp().cpu().numpy()
 
 
-def refine(model, rows, validation_risk, candidates, widths, *, policy=TRAINING):
-    """Joint MLE (conditional_weight 0); keeps the lowest validation risk MAE checkpoint (earliest on ties)."""
+def refine(model, rows, validation_risk, candidates, widths, *, policy=TRAINING, conditional_weight=0.0):
+    """Joint MLE plus conditional_weight x NLL(failure | plan) (0: joint MLE only); keeps the lowest validation risk MAE checkpoint (earliest on ties)."""
     torch.manual_seed(policy["seed"])
     decisions, event = tuple(range(len(candidates))), len(candidates)
     floors = dict(enumerate(widths, start=event + 1))
@@ -110,7 +110,7 @@ def refine(model, rows, validation_risk, candidates, widths, *, policy=TRAINING)
         position += policy["batch_size"]
         optimizer.param_groups[0]["lr"] = cosine_learning_rate(update, policy)
         scores = refine_spn_step(model, optimizer, batch, conditioning_indices=decisions, target_index=event,
-                                 conditional_weight=0.0, gaussian_floors=floors, gradient_clip_norm=policy["gradient_clip_norm"])
+                                 conditional_weight=conditional_weight, gaussian_floors=floors, gradient_clip_norm=policy["gradient_clip_norm"])
         if update % policy["validation_interval"] == 0 or update == policy["updates"]:
             validate(update, dict(joint_nll=scores["joint_nll"]))
     model.load_state_dict(best_state)
