@@ -413,7 +413,8 @@ TPM. For each fit and ε, the exact-risk TPM MILP is solved at α ∈ {ε/4, ε/
 is measured on $K$ validation days, the same days conservative SAA uses (validation pool, seed 1000 + trial; Case A:
 all 1,000 when $K$ > 1,000), and the cheapest plan whose rate is ≤ ε is kept (ties: lower rate; none: no plan). The
 validation pools label every plan on every day, so no new simulation is needed. Same fits as the canonical campaigns
-(Case A and Garver joint MLE, RTS-24 w = 10), all trials; 2,400 extra MILPs (`experiments/margin/margin.py`).
+(Case A and Garver joint MLE, RTS-24 w = 10), all trials; 2,400 extra MILPs (`experiments/margin/margin.py`). RTS-24 is
+the 864-plan DC campaign (case `rts24-864`, 840 MILPs, 2 Nov; the 1,536-plan record stays as case `rts24`, `data/margin/rts24.csv`).
 
 ### 6.2 Results
 
@@ -421,19 +422,24 @@ validation pools label every plan on every day, so no new simulation is needed. 
 |---|---|---|
 | Case A (50-2,000 days) | 70-87% → 83-100% (100% from 200 days) | 50-60% → 83-100% |
 | Garver (10-1,000 days) | 73-100% → 83-100% | 80-100% → 93-100% |
-| RTS-24 (10-1,000 days) | 33-93% → 33-100% (100% from 500 days) | 27-93% → 43-100% (100% from 100 days) |
+| RTS-24, 864 plans (10-1,000 days) | 30-87% → 30-93% | 20-90% → 37-100% (97-100% from 100 days) |
 
 - **Against conservative SAA** (same validation days): as often feasible or more often at ε 0.05 and 0.10 at almost every K, and it
-  stays at 100% from 500 days where conservative SAA returns no plan (RTS-24) or falls to 60-80% (Garver, 1,000 days).
-- **Cost:** median premium of the feasible decisions Case A 4-5% → 12-18%; RTS-24 at ε 0.05 0% → 9%; Garver unchanged
-  (0%). RTS-24 finds no plan in 6-12% of trials at ε 0.05 / 0.10 (no candidate passes validation).
+  stays at 87-100% from 500 days where conservative SAA returns no plan (RTS-24) or falls to 60-80% (Garver, 1,000 days).
+  Exception: RTS-24 at ε 0.05 and 100-200 days, where conservative SAA is ahead (0.7-0.8 against 0.47-0.70).
+- **RTS-24 pooled over K:** ε 0.10 feasible 0.59 → 0.80, infeasible 0.32 → 0.11 (conservative SAA 0.49 / 0.16); ε 0.05
+  feasible 0.53 → 0.58, infeasible 0.27 → 0.05 (conservative SAA 0.36 / 0.09).
+- **Cost:** median premium of the feasible decisions Case A 4-5% → 12-18%; RTS-24 at ε 0.05 9.4% → 10.6% (conservative
+  SAA 21%), at ε 0.10 0% for both; Garver unchanged (0%). RTS-24 finds no plan in 32% / 8% of trials at ε 0.05 / 0.10 (no
+  candidate passes validation).
 - **ε 0.01: unchanged.** The stricter levels give no feasible plan under the model, and $K$ validation days cannot
-  confirm risks this small.
+  confirm risks this small; on the 864-plan instance no plan meets ε 0.01 in the reference (section 5.5).
 
 ### 6.3 Claims and caveats
 
-- With the margin the TPM is the most often feasible method at ε 0.05 and 0.10 in all three cases from about 50-200 days, and the
-  only one that still decides from 500 days.
+- With the margin the TPM is the most often feasible method at ε 0.05 and 0.10 in all three cases from about 50-200 days
+  (RTS-24 at ε 0.05: from 500 days), and the only one that still decides from 500 days. It mostly removes infeasible
+  decisions (RTS-24: 27-32% → 5-11%), at the price of more "no plan" at ε 0.05.
 - It uses the same extra data as conservative SAA ($K$ validation days, $2K$ in total).
 - Both are reported in the paper (decided 29 Oct). The plain TPM is canonical and is compared with SAA at $K$ days;
   the TPM with margin is compared with conservative SAA at $2K$ days, so each pair uses the same data (decided 30 Oct).
