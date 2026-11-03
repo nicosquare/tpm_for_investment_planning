@@ -250,7 +250,7 @@ event.
 
 ## 4. Case B at scale: IEEE RTS-24 (DC)
 
-*DC-pre-screened list (1,536 plans), the record up to 28 Oct; the campaign is being rerun on the 864-plan instance of
+*DC-pre-screened list (1,536 plans), the record up to 28 Oct. The paper's RTS-24 results are the 864-plan instance of
 section 5, used for both DC and AC.*
 
 ### 4.1 Problem
@@ -340,23 +340,67 @@ outputs in `data/case_b/rts24/ac-probe/`; notebook `notebooks/case_b_rts24_ac.ip
 second 4-9 and 6-10 circuits and drops 3-24, 8-9, 11-13, 12-13; the AC planning literature on the same network builds
 the same corridors (Rider et al. 2007; Rahmani et al. 2010; Das et al.).
 
-### 5.4 Configuration (running from 29 Oct)
+### 5.4 Configuration
 
 | Item | DC campaign | AC campaign |
 |---|---|---|
-| Labels | full coverage: train 2,000 days, validation 2,000, truth 6,938 (`pipeline.py pools`) | all plans on 1,000 training and 100 validation days (`ac/labels.py`, cluster job `ac/labels.sbatch`, 2 × 120 CPUs) |
-| Truth | all 6,938 days | nested reference days (`ac/truth.py`): 200 per plan, more for plans near an ε |
-| Methods | TPM (w = 10), SAA, conservative SAA, margin | TPM-AC, TPM-DC, SAA-DC scored under AC |
-| ε | 0.01, 0.05, 0.10 | 0.05, 0.10 (0.01 likely unreachable: the pre-screen stops at 2%) |
+| Labels | full coverage: train 2,000 days, validation 2,000 (`pipeline.py pools`) | every plan on the same 2,000 training days and 100 validation days (`ac/labels.py`; cluster job `ac/labels.sbatch`, 2 × 120 CPUs) |
+| Reference | every plan on all 6,938 days | nested reference days (`ac/truth.py`): 200 per plan, extended to 1,000 and 2,000 days for plans whose interval contains an ε (stages 2-7 in `notes/case_b_rts24_design.md`, each rule fixed before running) |
+| Methods | TPM (w = 10), SAA, conservative SAA | TPM-AC (TPM trained on AC labels), TPM-DC (the DC campaign's TPM), SAA-DC and conservative SAA-DC, all scored under AC |
+| Trials | TPM 30 per K; SAA 10 up to K = 100, 5 beyond; trial t draws the same days in both campaigns | as DC |
+| Solve budgets | TPM MILP 600 s, 3 threads; SAA 3,600 s, 9 threads (18 × the TPM's core-seconds) | as DC |
+| ε | 0.01, 0.05, 0.10 | 0.01, 0.05, 0.10 |
 
-Outputs: `data/case_b/rts24-864/`.
+SAA cannot embed the AC OPF, so under AC it plans with DC physics; the TPM learns from whatever the simulator labels.
+Outputs: `data/case_b/rts24-864/` (`campaign-w10/scores.csv`, `ac/scores.csv`); notebook `notebooks/case_b_rts24_864.ipynb`.
 
-### 5.5 Claims (to confirm)
+### 5.5 Results
+
+**Reference.** No plan meets ε 0.01 under either physics: the best plan fails on 1.7% of days in DC (6,938 days) and
+3.6% in AC (2,000 days). Optimal cost: ε 0.05 170 (DC) and 238 (AC); ε 0.10 120 (DC) and 136 (AC). The three levels
+therefore play different roles: **ε 0.01 tests whether a method recognises that no plan exists, ε 0.05 is feasible but
+tight under AC, and ε 0.10 is the main comparison.**
+
+**AC** (share of decisions; TPM 210 per ε, SAA 55):
+
+| | TPM-AC | TPM-DC | SAA-DC | conservative SAA-DC |
+|---|---|---|---|---|
+| ε 0.10, safe | 0.44 | 0.09 | 0.13 | 0.27 |
+| ε 0.10, unsafe | 0.36 | 0.48 | 0.55 | 0.22 |
+| ε 0.05, safe | 0.12 | 0.02 | 0.02 | 0.02 |
+| ε 0.01, no plan (correct) | 0.92 | 0.85 | 0.47 | 0.84 |
+
+- At ε 0.10 TPM-AC's safe share rises with K to 0.60-0.67 at 500-1,000 scenarios. Conservative SAA-DC is ahead at
+  K = 200 (0.6 against 0.4, 5 trials).
+- Median premium of the safe decisions at ε 0.10: TPM-AC 11.8%, both SAA-DC variants 25%.
+- TPM-DC trails TPM-AC by as much as SAA-DC does: the gap comes from the physics of the labels, not from the method.
+
+**DC:** TPM safe 0.59 / 0.53 at ε 0.10 / 0.05, against 0.27 / 0.29 (SAA) and 0.49 / 0.36 (conservative SAA).
+Conservative SAA is ahead at K = 100-200 (ε 0.10: 0.9-1.0 against 0.67 / 0.53); from K = 500 the TPM is safe in
+0.87-0.90 of decisions and SAA returns no plan.
+
+**Computation and "no plan".** The TPM MILP solves in a median of 9-13 s at every K; its "no plan" is always
+infeasibility (the learned model finds no plan with risk at most ε), with one time limit in 1,260 solves. SAA's
+"no plan" is infeasibility at K = 20-100 (12 solves) and the time limit from K = 100 (every solve from K = 500; 8 solves
+at K = 200 stopped at the limit with an incumbent, which is scored).
+
+### 5.6 Claims and caveats
 
 - DC planning picks the wrong candidate set, not only the wrong plan: the DC list is not AC-adequate even fully built.
-- The shortlist is enumerable so that every method is scored against the exact truth; the methods scale with
-  corridors and levels, not plans. What is expensive is evaluating a plan on a day under AC (about 6-8 s): full-coverage
-  AC truth would take about 3 core-years, so the AC truth uses fewer days.
+- Under AC the TPM is the only method trained on the physics it is scored on; it is the most often safe at ε 0.05 and
+  0.10 and the most often correct at ε 0.01, at about half the cost premium of SAA-DC.
+- In DC the advantage is computational: conservative SAA is competitive while it solves (K ≤ 200); from K = 500 only
+  the TPM returns plans.
+- The shortlist is enumerable so that every method is scored against a reference; the methods scale with corridors and
+  levels, not plans. Evaluating a plan on a day under AC costs about 6-8 s, so full-coverage AC truth would take about
+  3 core-years and the AC reference uses nested days with extension rules.
+- **Trial overlap:** all trials draw from one 2,000-scenario pool, so trials share about K / 2,000 of their days
+  (25% at K = 500, 50% at K = 1,000).
+- **SAA trials:** 5 from K = 200, so its K = 200 lead rests on 5 decisions.
+- **Indistinguishable verdicts** (18-50% of decisions for some methods) are reported as their own category, never
+  counted as safe.
+- **Loss ablation:** the w = 0 vs w = 10 comparison exists for the 1,536-plan instance only (section 4.2); the 864-plan
+  campaigns use w = 10.
 
 ## 6. TPM reliability margin
 
