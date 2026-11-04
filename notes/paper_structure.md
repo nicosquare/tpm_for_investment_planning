@@ -49,14 +49,16 @@ Merges the Preliminaries and Methodology III-A into the only problem statement. 
 Preliminaries: ξ_t listed operational decisions as uncertainty, and eq. (3) was not the SAA we compare against.
 Defining SAA here gives the scaling argument (III-G) and the baselines (IV-A) one place to point to.
 
-- **A. Investment Plans and Scenarios.** A finite set of candidate plans: investment decision d takes a level
-  ℓ ∈ 𝓛_d, encoded one-hot; examples (generation and storage sizing, circuits per corridor). A scenario is one
-  simulated day of hourly uncertainty (weather, demand). Operation is not part of ξ: it is the simulator's response
-  to a plan and a scenario.
-- **B. Shortfall Event and Reliability Constraint.** Y = 1 (adequate) unless the shortfall (unserved energy in GEP,
-  shed load in TNEP) exceeds τ of the day's demand. The general chance-constrained problem with C^op, written once;
-  then the problem studied: investment cost only, operation entering through the shortfall event (A2). This is the
-  bridge from "chance constraint" to "reliability constraint".
+- **A. Investment Plans and Scenarios.** Plan x = (x_1, …, x_D) ∈ 𝒳 = 𝒳_1 × … × 𝒳_D, each 𝒳_d finite (no one-hot z
+  here; z is introduced in III-D); planning constraints g(x) = 0, h(x) ≤ 0. A scenario is a realization of the
+  uncertain inputs over an operating period of T steps (the period is set in IV-A). Operation is not part of ξ: the
+  operating outcome (C^op and energy not served Δ relative to demand D) follows from plan and scenario. Ends with the
+  generic expansion problem: min C^inv + E[C^op] s.t. Δ(x, ξ) = 0 for every ξ, g, h (agreed 2 Nov).
+- **B. Shortfall Event and Reliability Constraint.** Relaxes the generic problem: serving demand in every scenario
+  is costly, so a chance constraint (literature); Y = 1 (adequate) unless Δ exceeds τ of the demand; at most ε
+  shortfall probability. Then the problem studied, written once: investment cost only, operation entering through
+  the shortfall event (A2). No separate chance-constrained problem with C^op (it only repeated the studied one).
+  This is the bridge from "chance constraint" to "reliability constraint".
 - **C. Scenario-Based Formulation.** SAA(K): the K scenarios, one copy of the operation each, a binary z_k,
   Σ z_k ≤ ⌊εK⌋. Its size grows with K: the reference approach and the source of the scaling issue.
 
@@ -70,7 +72,9 @@ formulation size (G). No results here; the scaling figure moves to IV-G.
   ("design" → "plan", "adequacy queries/requirement").
 - **B. Labeled Scenarios from a Simulator.** f(x, ξ) → y; full coverage (every training scenario under every
   candidate plan); uncertainty summarized in four 6-hour blocks per variable. Case-specific simulators go in Table I
-  (R4-5).
+  (R4-5). Only the shortfall label of each simulation is needed, so the operation model can be any simulator,
+  including an AC optimal power flow (moved here from II-C, 2 Nov: II-C ends with SAA's limitation, no forward
+  reference).
 - **C. Tractable Probabilistic Model of the Adequate Outcome.** Compressed SPN definition (leaf, product, sum;
   decomposability, smoothness), about half of the current text. The model used: a mixture of C components,
   categorical leaves for plan levels and label, Gaussian leaves for the uncertainty blocks.
@@ -91,7 +95,8 @@ formulation size (G). No results here; the scaling figure moves to IV-G.
   conservative SAA, so the comparison is fair.
 - **G. Formulation Size and Number of Scenarios.** The argument only: for a fixed architecture the MILP size is set
   by C and the candidate plans, not by K; a larger C enlarges it; simulation and fitting grow with K but are paid once,
-  offline (R1-2, R3-3).
+  offline (R1-2, R3-3). State the contrast with II-C: the TPM formulation replaces SAA's K copies of the operation
+  with a learned model of P(Y=1|x); add this to the R1-2 and R3-3 location lines when written.
 
 ### IV. Case Studies
 
@@ -134,7 +139,14 @@ Cross-case results (F, G) and the Discussion (H) close the section.
 - **H. Discussion.** ε = 0.01 limited by data for every method (SAA cannot resolve probabilities below 1/K; the TPM's
   error is about as large as ε); candidate plans enumerated (cuts and verification apply to a few thousand plans);
   joint likelihood spends capacity on ξ, discriminative surrogates fit the same pipeline with comparable accuracy in
-  preliminary tests; no DRO guarantee; AC evidence limited to Garver. Replaces the current Limitations section.
+  preliminary tests; no DRO guarantee; AC evidence limited to Garver; TNEP reduced to adequacy (energy not served),
+  without congestion or operating cost and without N-1 security. Replaces the current Limitations section.
+  Enumeration with labels: under full coverage every training scenario is simulated under every plan, so SAA would need
+  no operation variables (count adequate scenarios per plan, pick the cheapest with at most floor(eps K) shortfalls),
+  essentially the grid search of R4-2. State why the comparison uses the standard SAA (it does not assume the plans can
+  be enumerated and simulated; its operation variables encode the physics as MILP constraints) and what such an
+  enumeration gives in our small test systems (225, 96, 1,536 plans); the consolidation probes found that, with sparse
+  labels, restricting the optimizer to simulated plans was the most often feasible policy.
 
 ### V. Conclusion
 
@@ -189,10 +201,10 @@ M and JM are available.
 
 | Concept | Use | Avoid |
 |---|---|---|
-| Event we constrain | shortfall: unserved energy (GEP) or shed load (TNEP) above tau times the day's demand | failure, failure day (outage connotation) |
-| Adequate outcome | adequate, Y = 1 | reliability or feasibility for the same thing |
+| Event we constrain | shortfall: energy not served above tau times the demand over the period; a property of a plan in a scenario ("the plan has a shortfall in the scenario"), never of a scenario alone (agreed 2 Nov) | failure, failure day (outage connotation); "shortfall scenario", "the scenario falls short" |
+| Adequate outcome | adequate, Y = 1; the plan is adequate in a scenario | reliability or feasibility for the same thing; "adequate scenario" |
 | Probability of shortfall | requirement always written P(Y=1 \| x) >= 1 - epsilon (as the paper's equations and Fig. 1; decided 29 Oct); "shortfall probability" in words for its complement, written in full in tables | P(Y=0 \| x) <= epsilon as a second form, risk, violation probability, a new symbol |
-| The requirement | chance constraint in the abstract and Introduction, where it is stated as a chance constraint on reliability; Problem Formulation II-B bridges it ("the chance constraint represents the prescribed reliability"); from there on, **reliability constraint** for our constraint P(Y=1 \| x) >= 1 - epsilon ("chance-constrained" stays only for the problem class and the literature) | switching names after the bridge; "reliability-constrained" as a title for the problem class (too generic) |
+| The requirement | chance constraint in the abstract and Introduction, where it is stated as a chance constraint on reliability; Problem Formulation II-B bridges it (the problem class "commonly posed as a chance-constrained problem", then the studied problem introduced "with ... a reliability constraint"); from there on, **reliability constraint** for our constraint P(Y=1 \| x) >= 1 - epsilon ("chance-constrained" stays only for the problem class and the literature) | switching names after the bridge; "reliability-constrained" as a title for the problem class (too generic) |
 | The level epsilon | tolerated daily shortfall probability; setup subsection states its size relative to utility criteria (pending approval of the sentence) | adequacy violation probability |
 | Verdict on a plan | feasible (reference estimate <= epsilon), infeasible (above), undetermined (Wilson interval contains epsilon); reserved for the verdict against the reference | safe, unsafe, compliant, non-compliant, indistinguishable; "feasible under the model" (say "satisfies the reliability constraint under the native SPN") |
 | Solver returns nothing | no plan returned, with solver status or limit | no decision |
