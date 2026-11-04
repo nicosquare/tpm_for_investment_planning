@@ -106,6 +106,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     if cuts:
         group = group_cut_callback(selectors, log_ratio_records(model, None, points), limit)
         milp.Params.PreCrush = 1
+    if cuts or exact:  # the exact check's lazy cuts need it too: without the group cuts, 1 of 540 Case A solves missed the optimum (4 Nov)
         milp.Params.Presolve = 0  # with presolve, valid callback cuts made Gurobi miss the optimum in 1-5 of ~600 solves (22 Oct)
     if exact:
         exact_check = exact_cut_callback(selectors, lambda orders: risk[orders[:, 0], orders[:, 1]], eps)

@@ -12,8 +12,9 @@ import pandas as pd
 
 OUT, EPS = Path("data/nocuts"), (0.01, 0.05, 0.10)
 CAMPAIGNS = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign",
-             "garver-ac": "data/case_b/ac/full-campaign", "rts24-dc": "data/case_b/rts24-864/campaign-w10",
+             "garver-ac": "data/case_b/ac/tiebreak/ac", "rts24-dc": "data/case_b/rts24-864/campaign-w10",
              "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
+# garver-ac: the tie-break re-solve (27 Oct, exact-risk check) of the full-campaign fits (same model.pt); its K <= 500
 JOBS = [(c, Path(f).parent) for c in CAMPAIGNS for f in sorted(glob.glob(f"{CAMPAIGNS[c]}/days-*/trial-*/fit.json"))]
 JOBS.sort(key=lambda j: (int(j[1].parent.name[5:]) != 1000, j[0]))  # K = 1,000 first, as the RTS-24 check started
 
