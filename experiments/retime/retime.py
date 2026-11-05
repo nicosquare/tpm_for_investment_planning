@@ -19,6 +19,7 @@ OUT, EPS, LIMIT, THREADS = Path("data/retime"), (0.01, 0.05, 0.10), 3600.0, 8
 TPM = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign",
        "garver-ac": "data/case_b/ac/tiebreak/ac", "rts24-dc": "data/case_b/rts24-864/campaign-w10",
        "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
+MARGIN, MARGIN_ALPHAS = ("case-a", "garver-dc", "rts24-dc"), (0.0025, 0.005, 0.0125, 0.025)
 SAA = {"case-a": ["data/fits/sweep-6h-k128-pool10k/days-*/trial-*/saa-eps*.json", "data/fits/sweep-6h-k128-pool10k/days-*/trial-*/saa-f*.json"],
        "garver-dc": ["data/case_b/campaign/days-*/trial-*/saa-eps*.json", "data/case_b/conservative-saa/days-*/trial-*/saa-f*.json"],
        "rts24-dc": ["data/case_b/rts24-864/campaign/days-*/trial-*/saa-eps0.01.json"]}  # RTS-24: one job per trial
@@ -38,8 +39,10 @@ def jobs():
         for case, root in TPM.items():
             for fit in sorted(glob.glob(f"{root}/days-*/trial-*/fit.json")):
                 folder = Path(fit).parent
-                for eps in EPS:
-                    name = f"milp-eps{eps:g}"
+                names = [f"milp-eps{eps:g}" for eps in EPS]
+                if case in MARGIN:  # the TPM with margin's stricter levels (experiments/margin/margin.py)
+                    names += [f"milp-alpha{a:g}" for a in MARGIN_ALPHAS]
+                for name in names:
                     out.append((f"{method}/{case}/{folder.parent.name}/{folder.name}/{name}", method, case, str(folder), name,
                                 recorded(folder / f"{name}.json") * (4 if method == "tpm-nocuts" else 1)))
     for case, patterns in SAA.items():
@@ -65,7 +68,7 @@ def claim(job_id):
 
 
 def solve_tpm(case, folder, name, cuts):
-    eps = float(name.split("eps")[1])
+    eps = float(name.split("eps")[1] if "eps" in name else name.split("alpha")[1])
     if case == "case-a":
         from tpm_for_investment_planning.case_a.milp import solve
     else:
