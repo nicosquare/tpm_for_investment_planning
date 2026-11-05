@@ -4,6 +4,8 @@ TPM's own budget? Every campaign fit re-solved at eps 0.01 / 0.05 / 0.10 with cu
 data/nocuts/, the campaign files are not touched.
   solve SHARD N   -> data/nocuts/<campaign>/days-K/trial-T/milp-eps<eps>.json
   compare         -> data/nocuts/compare.csv
+  budget SHARD N  the uncut solves that reached 600 s, again at SAA's budget (3,600 s, 9 threads)
+                  -> data/nocuts/budget-1h/<campaign>/days-K/trial-T/milp-eps<eps>.json, budget-1h.csv
 """
 import glob, json, sys
 from pathlib import Path
@@ -60,5 +62,31 @@ def compare():
                                                plain_max=("plain_seconds", "max")).round(2).to_string())
 
 
+def budget(shard, shards):
+    from tpm_for_investment_planning.case_b.milp import solve as solve_b
+    c = pd.read_csv(OUT / "compare.csv")
+    late = c[c.plain_status == 9].sort_values(["campaign", "days", "trial", "eps"]).to_dict("records")
+    assert all(r["campaign"] != "case-a" for r in late)  # Case B solver only
+    folders = {(case, f.parent.name, f.name): f for case, f in JOBS}
+    for r in late[shard::shards]:
+        folder = folders[(r["campaign"], f"days-{r['days']}", r["trial"])]
+        path = OUT / "budget-1h" / r["campaign"] / folder.parent.name / folder.name / f"milp-eps{r['eps']:g}.json"
+        if not path.exists():
+            res = solve_b(folder, r["eps"], threads=9, cuts=False, time_limit=3600.0)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(res, indent=1))
+            print(path, res["status"], round(res["solve_seconds"], 1), flush=True)
+    rows = []
+    for r in late:
+        path = OUT / "budget-1h" / r["campaign"] / f"days-{r['days']}" / r["trial"] / f"milp-eps{r['eps']:g}.json"
+        if path.exists():
+            folder = folders[(r["campaign"], f"days-{r['days']}", r["trial"])]
+            res, cut = json.loads(path.read_text()), json.loads((folder / f"milp-eps{r['eps']:g}.json").read_text())
+            rows.append({**r, "hour_status": res["status"], "hour_seconds": res["solve_seconds"], "hour_same_plan": plan(res) == plan(cut)})
+    if rows:
+        pd.DataFrame(rows).to_csv(OUT / "budget-1h.csv", index=False)
+
+
 if __name__ == "__main__":
-    solve(int(sys.argv[2]), int(sys.argv[3])) if sys.argv[1] == "solve" else compare()
+    {"solve": lambda: solve(int(sys.argv[2]), int(sys.argv[3])), "compare": compare,
+     "budget": lambda: budget(int(sys.argv[2]), int(sys.argv[3]))}[sys.argv[1]]()
