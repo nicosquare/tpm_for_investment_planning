@@ -6,8 +6,10 @@ re-time also checks them. Methods:
   saa          every SAA solve of the campaigns and of conservative SAA (Case A and Garver: one file per failure-day
                count; RTS-24: the campaign's conservative() per trial, which solves its counts and validates on K days)
 Jobs are claimed through lock files, so any number of workers on any node share one queue (longest recorded first).
-  retime.py work CPUS     one worker pinned to CPUS (e.g. 2-9), until the queue is empty
-  retime.py status        jobs done / claimed / left per method and campaign
+  retime.py work CPUS [big]  one worker pinned to CPUS (e.g. 2-9), until the queue is empty; only "big" workers take the
+                             RTS-24 SAA trials with K >= 200 (14+ GB each; an allocation has 50 GB)
+  retime.py status           jobs done / claimed / left per method and campaign
+  retime.py release          drop claims without a result (after a worker died; run only when no worker runs)
 Outputs: data/retime/<method>/<campaign>/days-K/trial-T/<name>.json, with host, cpus and wall seconds added.
 """
 import glob, json, os, socket, sys, time
@@ -107,9 +109,18 @@ def solve_saa(case, source, name):
     return out
 
 
-def work(cpus):
+def big(job_id):
+    return job_id.startswith("saa/rts24-dc/") and int(job_id.split("/")[2][5:]) >= 200
+
+
+def work(cpus, big_ok):
     host = socket.gethostname()
-    for job_id, method, case, source, name, _ in jobs():
+    queue = jobs()
+    if big_ok:  # big workers start with the big jobs, so they are spread over the big workers
+        queue = [j for j in queue if big(j[0])] + [j for j in queue if not big(j[0])]
+    for job_id, method, case, source, name, _ in queue:
+        if big(job_id) and not big_ok:
+            continue
         path = OUT / (job_id + ".json")
         if path.exists() or not claim(job_id):
             continue
@@ -135,5 +146,13 @@ def status():
         print(f"{key[0]:11s} {key[1]:10s} done {done[key]:5d}  running {claimed[key] - done[key]:3d}  of {total[key]:5d}")
 
 
+def release():
+    for lock in (OUT / "claims").glob("*.lock"):
+        if not (OUT / (lock.stem.replace("__", "/") + ".json")).exists():
+            lock.unlink()
+            print("released", lock.stem.replace("__", "/"))
+
+
 if __name__ == "__main__":
-    work(sys.argv[2]) if sys.argv[1] == "work" else status()
+    {"work": lambda: work(sys.argv[2], len(sys.argv) > 3 and sys.argv[3] == "big"), "status": status,
+     "release": release}[sys.argv[1]]()
