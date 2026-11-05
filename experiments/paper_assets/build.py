@@ -85,43 +85,61 @@ def fig_error(rows):
     return HEADER.format(src="paper/assets/data/model_error.csv") + "\n".join(out) + "\n"
 
 
-VERDICTS = [("optimal", "vOpt", "Feasible, optimal cost"), ("near_optimal", "vNear", "Feasible, within 5\\%"),
-            ("overpaid", "vOver", "Feasible, over 5\\%"), ("undetermined", "vUnd", "Undetermined"), ("infeasible", "vInf", "Infeasible"),
+VERDICTS = [("optimal", "vOpt", "Feasible, optimal cost"), ("near_optimal", "vNear", "Feasible, up to 5\\% above optimal cost"),
+            ("overpaid", "vOver", "Feasible, more than 5\\% above optimal cost"), ("undetermined", "vUnd", "Undetermined"), ("infeasible", "vInf", "Infeasible"),
             ("no_plan", "vNone", "No plan")]
-ROW_LABEL = {"A": r"Solar--storage\\GEP", "G": r"Garver\\TNEP", "R": r"RTS--24\\TNEP"}
+ROW_LABEL = {"A": r"Solar--storage", "G": r"Garver", "R": r"RTS--24"}
 
 
 def fig_feasible(rows, margin_systems):
     """Verdicts of the returned plans against the reference, pooled over K: one row per test system, one column per eps,
     one stacked bar per method. RTS-24 at eps 0.01 has no feasible plan, so no plan returned is the correct outcome there."""
-    out = [r"\begin{tikzpicture}",
+    out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
            r"\begin{groupplot}[group style={group size=3 by 3, horizontal sep=6pt, vertical sep=10pt,"
            r" xticklabels at=edge bottom, yticklabels at=edge left}, paperaxis, scale only axis, width=(\textwidth-2cm-12pt)/3, height=0.12\textwidth,"
-           r" ybar stacked, /pgf/bar width=9pt, xmin=0.4, xmax=4.6, ymin=0, ymax=1, xtick={1,2,3,4}, grid=none, ymajorgrids,"
+           r" ybar stacked, /pgf/bar width=16pt, xmin=0.4, xmax=4.6, ymin=0, ymax=1, xtick={1,2,3,4}, grid=none, ymajorgrids,"
            r" xticklabels={\nmTPM,TPM with\\margin,\nmSAA,Conservative\\SAA}, xticklabel style={align=center, font=\scriptsize},"
-           r" ytick={0,0.25,0.5,0.75,1}, yticklabels={0,,0.5,,1}, title style={font=\footnotesize, yshift=-4pt}, ylabel style={align=center}]"]
+           r" ytick={0,0.25,0.5,0.75,1}, yticklabels={0,,0.5,,1}, title style={font=\footnotesize, yshift=-4pt}, ylabel style={align=center, font=\scriptsize}]"]
     for i, (system, _, name) in enumerate(SYSTEMS):
         for j, eps in enumerate(EPS):
             opts = [rf"title={{$\varepsilon={float(eps):.2f}$}}"] if i == 0 else []
             if j == 0:
                 opts.append(rf"ylabel={{{ROW_LABEL[system]}}}")
             if i == 0 and j == 0:
-                opts.append(r"legend to name=feaslegend, legend columns=6, legend style={/tikz/every even column/.append style={column sep=6pt}}")
+                opts.append(r"legend columns=6, legend style={/tikz/every even column/.append style={column sep=6pt}}")
             out.append(rf"\nextgroupplot[{', '.join(opts)}]")
             by_method = {r["method"]: r for r in rows if r["system"] == system and r["eps"] == eps}
             for r in by_method.values():
                 r["overpaid"] = num(r["feasible"]) - num(r["optimal"]) - num(r["near_optimal"])
             if system == "R" and eps == "0.01":
                 out.append(r"\node[anchor=north east, font=\footnotesize] at (rel axis cs:0.99,0.97) {$\dagger$};")
-            for col, colour, label in VERDICTS:
+            for col, colour, _ in VERDICTS:
                 coords = " ".join(f"({x},{num(by_method[m][col]):.3f})" for x, (m, _, _) in enumerate(METHODS, 1)
                                   if m in by_method and (m != "tpm-m" or system in margin_systems))
-                out.append(rf"\addplot[fill={colour}, draw=black!60, line width=0.3pt] coordinates {{{coords}}};"
-                           + (rf" \addlegendentry{{{label}}}" if i == 0 and j == 0 else ""))
+                out.append(rf"\addplot[fill={colour}, draw=black!60, line width=0.3pt] coordinates {{{coords}}};")
+    # legend as a tabular centred under the panels, and the bounding box trimmed to it
+    legend = " &\n".join(rf"    \textcolor{{{colour}}}{{\rule{{1.5mm}}{{1.5mm}}}} {label}" for _, colour, label in VERDICTS)
     out += [r"\end{groupplot}",
-            r"\node[rotate=90, anchor=south, font=\footnotesize] at ([xshift=-1.55cm]$(group c1r1.north west)!0.5!(group c1r3.south west)$) {Share of trials};",
-            r"\end{tikzpicture}", r"\par\vspace{1pt}\pgfplotslegendfromname{feaslegend}"]
-    return HEADER.format(src="paper/assets/data/decision_pooled.csv") + "\n".join(out) + "\n"
+            r"\node[rotate=90, anchor=south, font=\footnotesize] at ([xshift=-1.15cm]$(group c1r1.north west)!0.5!(group c1r3.south west)$) {Share of trials};",
+            r"\coordinate (panelCenter) at",
+            r"    ($(group c1r3.south west)!0.5!(group c3r3.south east)$);",
+            r"\coordinate (legendPosition) at",
+            r"    (panelCenter |- current bounding box.south);",
+            r"\node[anchor=north, inner sep=0pt] (trialLegend)",
+            r"    at ([yshift=-3pt]legendPosition)",
+            r"    {%",
+            r"    \scriptsize\setlength{\tabcolsep}{2pt}%",
+            r"    \begin{tabular}{@{}llllll@{}}",
+            legend,
+            r"    \end{tabular}%",
+            r"};",
+            r"\coordinate (trialFigureNW) at (current bounding box.north west);",
+            r"\coordinate (trialFigureSE) at (current bounding box.south east);",
+            r"\pgfresetboundingbox",
+            r"\path[use as bounding box]",
+            r"    (trialFigureNW) rectangle (trialFigureSE |- trialLegend.south);",
+            r"\end{tikzpicture}"]
+    return HEADER.format(src="paper/assets/data/decision_pooled.csv") + "\n".join(out)
 
 
 def fig_garver_frontier(plans):
@@ -136,26 +154,39 @@ def fig_garver_frontier(plans):
             pts.append((cost, best))
         return " ".join(f"({c:g},{p:.5f})" for c, p in pts + [(270, pts[-1][1])])
 
-    out = [r"\begin{tikzpicture}",
-           r"\begin{axis}[paperaxis, height=0.62\columnwidth, ymode=log, xmin=-5, xmax=270, ymin=5e-4, ymax=1,"
-           r" xlabel={Investment cost ($10^3$ US\$)}, ylabel={Shortfall probability}, unbounded coords=jump,"
+    out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
+           r"\begin{axis}[paperaxis, name=garverCost, scale only axis, width=\columnwidth-1.2cm, height=0.5\columnwidth, ymode=log,"
+           r" xmin=-5, xmax=270, ymin=5e-4, ymax=1, xlabel={Investment cost (US\$)},",
+           r"scaled x ticks=false,",
+           r"ylabel={Estimated nonadequacy probability (\%)},",
+           r"ytick={0.001,0.01,0.1,1}, yticklabels={0.1,1,10,100}, unbounded coords=jump,"
+           r" xlabel style={name=garverCostXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.12)}, anchor=north},"
+           r" ylabel style={at={(axis description cs:-0.09,0.5)}, anchor=south},"
            r" legend columns=2, legend style={at={(0.5,1.03)}, anchor=south, /tikz/every even column/.append style={column sep=6pt}}]"]
     for eps in (0.01, 0.05, 0.10):
         out.append(rf"\addplot[ref, line width=0.5pt, forget plot] coordinates {{(-5,{eps}) (270,{eps})}};"
-                   rf" \node[font=\tiny, anchor=south west, text=mRef, inner sep=1pt] at (axis cs:-5,{eps}) {{$\varepsilon={eps:.2f}$}};")
+                   rf" \node[font=\tiny, anchor=south west, text=mRef, inner sep=1pt] at (axis cs:-5,{eps}) {{$\varepsilon={100 * eps:g}\%$}};")
     for prefix, style, colour, dx, label in (("dc", "tpm", "mTPM", -1.5, "DC"), ("ac", "saa", "mSAA", 1.5, "AC")):
         bars = " ".join(f"({num(r['cost']) + dx:g},{max(num(r[prefix + '_lo']), floor):.5f}) ({num(r['cost']) + dx:g},{num(r[prefix + '_hi']):.5f}) ({num(r['cost']) + dx:g},nan)" for r in plans)
         dots = " ".join(f"({num(r['cost']) + dx:g},{num(r[prefix + '_p']):.5f})" for r in plans)
         out.append(rf"\addplot[{colour}!55, line width=0.4pt, forget plot] coordinates {{{bars}}};")
         out.append(rf"\addplot[only marks, mark=*, mark size=0.8pt, {colour}!70, forget plot] coordinates {{{dots}}};")
         out.append(rf"\addplot[{style}, const plot, mark=none, line width=1.1pt] coordinates {{{frontier(prefix + '_p')}}}; \addlegendentry{{{label}: lowest within budget}}")
-    out += [r"\end{axis}", r"\end{tikzpicture}"]
+    out += [r"\end{axis}",
+            r"\node[anchor=north east, font=\scriptsize, inner sep=0pt, yshift=-11pt]",
+            r"    at (garverCost.south east) {$\times10^{3}$};",
+            r"\coordinate (garverCostBottom) at (garverCostXLabel.south);",
+            r"\pgfresetboundingbox",
+            r"\path[use as bounding box]",
+            r"    ([xshift=-1cm]garverCost.south west |- garverCostBottom)",
+            r"    rectangle ([xshift=0.2cm,yshift=0.6cm]garverCost.north east);",
+            r"\end{tikzpicture}%"]
     return HEADER.format(src="paper/assets/data/garver_ac_plans.csv") + "\n".join(out) + "\n"
 
 
 def fig_garver_ac(plans, pooled):
-    """Garver under AC against eps: the optimal cost under DC and under AC (top) and the share of decisions feasible under
-    AC (bottom). Shaded: eps where the DC and AC optimal plans differ."""
+    """Garver under AC against eps: the share of decisions feasible under AC. Shaded: eps where the DC and AC optimal
+    plans differ."""
     grid = [round(0.01 + 0.0005 * n, 4) for n in range(191)]  # from the smallest eps evaluated; none is AC-feasible below
 
     def optimum(col, eps):
@@ -166,24 +197,27 @@ def fig_garver_ac(plans, pooled):
     lo, hi = min(differ), max(differ) + 0.0005
     assert all(lo <= e < hi for e in differ), "the DC and AC optima differ on more than one window of eps"
     shade = rf"\fill[gray!18] (axis cs:{lo:.4f},\pgfkeysvalueof{{/pgfplots/ymin}}) rectangle (axis cs:{hi:.4f},\pgfkeysvalueof{{/pgfplots/ymax}});"
-    out = [r"\begin{tikzpicture}",
-           r"\begin{groupplot}[group style={group size=1 by 2, vertical sep=6pt, xticklabels at=edge bottom}, paperaxis,"
-           r" scale only axis, width=\columnwidth-1.3cm, xmin=0.005, xmax=0.105,"
-           r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={.01,.02,.03,.04,.05,.06,.07,.08,.09,.10}]",
-           r"\nextgroupplot[height=0.2\columnwidth, ymin=60, ymax=130, ytick={80,110}, ylabel={Optimal cost},"
-           r" legend columns=2, legend style={at={(0.5,1.06)}, anchor=south, /tikz/every even column/.append style={column sep=6pt}}]",
-           shade,
-           r"\addplot[tpm, const plot, mark=none] coordinates {" + " ".join(f"({e:g},{c:g})" for e, c in zip(grid, dc)) + r"}; \addlegendentry{DC optimum}",
-           r"\addplot[saa, const plot, mark=none] coordinates {" + " ".join(f"({e:g},{c:g})" for e, c in zip(grid, ac)) + r"}; \addlegendentry{AC optimum}",
-           r"\nextgroupplot[height=0.5\columnwidth, ymin=-0.04, ymax=1.04, xlabel={$\varepsilon$}, ylabel={Share feasible (AC)},"
-           r" legend to name=garveraclegend, legend columns=3, legend style={/tikz/every even column/.append style={column sep=4pt}}]",
+    out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
+           r"\begin{axis}[paperaxis, name=garverFeas, scale only axis, width=\columnwidth-1.2cm, xmin=0.005, xmax=0.105,"
+           r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={1,2,3,4,5,6,7,8,9,10},"
+           r" height=0.5\columnwidth, ymin=-0.04, ymax=1.04, xlabel={Allowed nonadequacy probability $\varepsilon$ (\%)},"
+           r" ylabel={AC-feasible trials (\%)}, ytick={0,0.25,0.5,0.75,1}, yticklabels={0,25,50,75,100},"
+           r" xlabel style={name=garverFeasXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.12)}, anchor=north},"
+           r" ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south},"
+           r" legend columns=3, legend style={at={(0.5,1.03)}, anchor=south, /tikz/every even column/.append style={column sep=4pt}}]",
            shade]
     for method, style, label in (("tpm-ac", "tpm", "TPM--AC"), ("tpm-dc", "tpmdc", "TPM--DC"), ("saa-dc", "saa", "SAA--DC")):
         pts = sorted((r for r in pooled if r["method"] == method), key=lambda r: num(r["eps"]))
         coords = " ".join(f"({num(r['eps']):g},{num(r['feasible']):.3f})" for r in pts)
         extra = ", only marks" if method == "saa-dc" else ""
         out.append(rf"\addplot[{style}{extra}, mark size=1.4pt] coordinates {{{coords}}}; \addlegendentry{{{label}}}")
-    out += [r"\end{groupplot}", r"\end{tikzpicture}", r"\par\vspace{1pt}\pgfplotslegendfromname{garveraclegend}"]
+    out += [r"\end{axis}",
+            r"\coordinate (garverFeasBottom) at (garverFeasXLabel.south);",
+            r"\pgfresetboundingbox",
+            r"\path[use as bounding box]",
+            r"    ([xshift=-1cm]garverFeas.south west |- garverFeasBottom)",
+            r"    rectangle ([xshift=0.2cm,yshift=0.6cm]garverFeas.north east);",
+            r"\end{tikzpicture}%", ""]
     return HEADER.format(src="paper/assets/data/garver_ac_plans.csv and garver_ac_pooled.csv") + "\n".join(out) + "\n"
 
 
@@ -217,19 +251,31 @@ def fig_gep_grid(rows):
     floor, top = 1e-3, 0.7  # colour range only: plans outside it take the end colours
     cells = " ".join(f"({j},{i}) [{math.log10(min(max(p[b, v], floor), top)):.4f}]" for i, b in enumerate(bats) for j, v in enumerate(pvs))
     n_x, n_y = len(pvs), len(bats)
-    out = [r"\begin{tikzpicture}",
-           r"\begin{axis}[width=0.8\columnwidth, height=0.68\columnwidth, scale only axis=false, enlargelimits=false,"
-           rf" xmin=-0.5, xmax={n_x - 0.5}, ymin=-0.5, ymax={n_y - 0.5}, axis on top,"
-           rf" xtick={{0,2,...,{n_x - 1}}}, xticklabels={{{','.join(str(v) for v in pvs[::2])}}},"
+    out = [r"\definecolor{riskLight}{HTML}{F4F8FC}%",
+           r"\definecolor{riskMid}{HTML}{CEDCED}%",
+           r"\definecolor{riskDark}{HTML}{9AADC5}%",
+           r"\definecolor{contourOne}{HTML}{0072B2}%",
+           r"\definecolor{contourFive}{HTML}{A84300}%",
+           r"\definecolor{contourTen}{HTML}{006B50}%",
+           r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
+           r"\pgfdeclareplotmark{borderlessstar}{%",
+           r"    \node[star, star points=5, star point ratio=2.4,",
+           r"          inner sep=0pt, minimum size=2\pgfplotmarksize,",
+           r"          draw=none, fill] {};%",
+           r"}",
+           r"\begin{axis}[width=\columnwidth, height=0.68\columnwidth, scale only axis=false, enlargelimits=false,"
+           rf" xmin=-0.5, xmax={n_x - 0.5}, ymin=-0.5, ymax={n_y - 0.5}, axis on top, grid=major,",
+           r"major grid style={draw=black!15, line width=0.2pt},"
+           rf"xtick={{0,2,...,{n_x - 1}}}, xticklabels={{{','.join(str(v) for v in pvs[::2])}}},"
            rf" ytick={{0,2,...,{n_y - 1}}}, yticklabels={{{','.join(str(b) for b in bats[::2])}}},"
-           r" xlabel={PV units (0.4\,MW each)}, ylabel={Batteries (5\,MWh each)},"
+           r" xlabel={PV units (0.4\,MW each)}, xlabel style={name=solarXLabel, inner sep=0pt}, ylabel={Batteries (5\,MWh each)},"
            r" tick label style={font=\footnotesize}, label style={font=\footnotesize},"
            r" legend columns=-1, legend style={at={(0.5,1.02)}, anchor=south, draw=none, fill=none, font=\scriptsize,"
            r" /tikz/every even column/.append style={column sep=3mm}},"
-           r" colormap={risk}{color=(white) color=(pRed!35) color=(pRed!80)},"
+           r" colormap={risk}{color=(riskLight) color=(riskMid) color=(riskDark)},"
            rf" point meta min=-3, point meta max={math.log10(top):.4f},"
            rf" colorbar, colorbar style={{width=2.2mm, ytick={{-3,-2,-1,{math.log10(top):.4f}}}, yticklabels={{$\le 10^{{-3}}$,$10^{{-2}}$,$10^{{-1}}$,$\ge {top}$}},"
-           r" yticklabel style={font=\scriptsize}, ylabel={Shortfall probability}, ylabel style={font=\footnotesize}}]",
+           r" yticklabel style={font=\scriptsize}, ylabel={Nonadequacy probability}, ylabel style={font=\footnotesize, yshift=10pt}}]",
            rf"\addplot[matrix plot*, mesh/cols={n_x}, point meta=explicit, shader=flat corner, forget plot] coordinates {{{cells}}};"]
     for eps in EPS_GRID:
         ok = {k: p[k] <= eps for k in p}
@@ -240,20 +286,29 @@ def fig_gep_grid(rows):
                     seg.append(((j + 0.5, i - 0.5), (j + 0.5, i + 0.5)))
                 if i + 1 < n_y and ok[b, v] != ok[bats[i + 1], v]:
                     seg.append(((j - 0.5, i + 0.5), (j + 0.5, i + 0.5)))
+        colour, dash = GRID_COLOR[eps]
         for path in chain(seg):
-            out.append(rf"\draw[black!75, line width=0.35pt, double={GRID_COLOR[eps]}, double distance=1.1pt, line join=round, line cap=round] "  # dark casing keeps light colours visible
+            out.append(rf"\draw[{colour}, {dash}, line width=1pt, line join=round, line cap=round] "
                        + " -- ".join(f"({x:g},{y:g})" for x, y in path) + ";")
     for eps in EPS_GRID:
         best = min((k for k in hi if hi[k] <= eps), key=lambda k: (cost[k], p[k]))
         i, j = bats.index(best[0]), pvs.index(best[1])
-        out.append(rf"\addplot[only marks, mark=fstar, mark size=3.8pt, mark options={{fill={GRID_COLOR[eps]}, draw=black!75, line width=0.4pt}}]"
-                   rf" coordinates {{({j},{i})}}; \addlegendentry{{$\varepsilon={eps:.2f}$}}")
-    out += [r"\end{axis}", r"\end{tikzpicture}"]
+        out += [r"\addplot[only marks, mark=borderlessstar, mark size=3.8pt,",
+                rf"    mark options={{fill={GRID_COLOR[eps][0]}, draw=none}}]",
+                rf"    coordinates {{({j},{i})}};",
+                rf"\addlegendentry{{$\varepsilon={eps:.2f}$}}"]
+    out += [r"\end{axis}",
+            r"\coordinate (solarFigureNW) at (current bounding box.north west);",
+            r"\coordinate (solarFigureSE) at (current bounding box.south east);",
+            r"\pgfresetboundingbox",
+            r"\path[use as bounding box]",
+            r"    (solarFigureNW) rectangle (solarFigureSE |- solarXLabel.south);",
+            r"\end{tikzpicture}%"]
     return HEADER.format(src="data/studies/reference_summary.csv") + "\n".join(out) + "\n"
 
 
 EPS_GRID = (0.01, 0.05, 0.10)
-GRID_COLOR = {0.01: "eps01", 0.05: "eps05", 0.10: "eps10"}  # optimum marker per eps (style.tex)
+GRID_COLOR = {0.01: ("contourOne", "solid"), 0.05: ("contourFive", "dashed"), 0.10: ("contourTen", "densely dotted")}  # boundary and optimum per eps
 
 
 def pct(v, digits=0):
@@ -262,12 +317,14 @@ def pct(v, digits=0):
 
 
 def tab_decisions(pooled, margin_systems):
-    """Pooled over K in {50, ..., 1,000}: share feasible, share feasible within 5% of the optimal cost, share with no plan,
-    median premium of the feasible plans."""
-    lines = [r"\begin{tabular}{@{}llr" + "rrrr" * 3 + "@{}}", r"\toprule",
-             r" & & & \multicolumn{4}{c}{$\varepsilon=0.01$} & \multicolumn{4}{c}{$\varepsilon=0.05$} & \multicolumn{4}{c}{$\varepsilon=0.10$}\\",
-             r"\cmidrule(lr){4-7}\cmidrule(lr){8-11}\cmidrule(l){12-15}",
-             r"System & Method & $n$" + r" & Feas. & $\le$5\% & None & Prem." * 3 + r"\\", r"\midrule"]
+    """Pooled over K in {50, ..., 1,000}: share of trials returning a feasible plan, all other outcomes, and the median
+    premium of the feasible plans. RTS-24 has no feasible plan at eps 0.01, so it has no premium there."""
+    lines = [r"\begin{tabular}{@{}llr*{3}{rrr}@{}}", r"\toprule",
+             r"& & & \multicolumn{3}{c}{$\varepsilon=0.01$}", r"    & \multicolumn{3}{c}{$\varepsilon=0.05$}",
+             r"    & \multicolumn{3}{c}{$\varepsilon=0.10$}\\",
+             r"\cmidrule(lr){4-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}",
+             r"System & Method & Trials", r"& Feasible & Other & Extra cost", r"& Feasible & Other & Extra cost",
+             r"& Feasible & Other & Extra cost\\", r"\midrule"]
     for k, (system, _, name) in enumerate(SYSTEMS):
         first = True
         for method, _, label in METHODS:
@@ -276,15 +333,14 @@ def tab_decisions(pooled, margin_systems):
             for eps in EPS:
                 r = next((r for r in pooled if r["system"] == system and r["method"] == method and r["eps"] == eps), None)
                 if r is None:
-                    cells += ["--"] * 4
+                    cells += ["--"] * 3
                     continue
                 n = r["n"]
-                infeasible_eps = system == "R" and eps == "0.01"  # no plan meets eps 0.01: the correct answer is no plan
-                cells += ["--" if infeasible_eps else pct(r["feasible"]), "--" if infeasible_eps else pct(num(r["optimal"]) + num(r["near_optimal"])), pct(r["no_plan"]) + (r"$^\dagger$" if infeasible_eps else ""),
-                          pct(r["premium_feasible"])]
+                premium = pct(r["premium_feasible"])
+                cells += [pct(r["feasible"]) + r"\%", pct(1 - num(r["feasible"])) + r"\%", premium + (r"\%" if premium != "--" else "")]
             if n is None:
                 if method == "tpm-m" and system not in margin_systems:
-                    cells = [r"\multicolumn{12}{c}{pending}"]
+                    cells = [r"\multicolumn{9}{c}{pending}"]
                     n = "--"
                 else:
                     continue

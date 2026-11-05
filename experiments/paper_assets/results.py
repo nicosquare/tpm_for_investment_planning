@@ -109,7 +109,7 @@ def summarize(d, by=("system", "method", "eps", "K")):
                       "infeasible": g.verdict.apply(lambda v: (v == "infeasible").mean()),
                       "no_plan": g.verdict.apply(lambda v: (v == "no plan").mean())})
     s["optimal"] = d.assign(o=(d.verdict == "feasible") & (d.premium <= 1e-9)).groupby(list(by)).o.mean()  # feasible at the optimal cost
-    s["near_optimal"] = d.assign(o=(d.verdict == "feasible") & (d.premium > 1e-9) & (d.premium <= 0.05)).groupby(list(by)).o.mean()  # within 5%
+    s["near_optimal"] = d.assign(o=(d.verdict == "feasible") & (d.premium > 1e-9) & (d.premium <= 0.05 + 1e-9)).groupby(list(by)).o.mean()  # within 5%; tolerance: cost/optimum - 1 is 0.05000000000000004 for plans exactly 5% above
     s["premium_feasible"] = d[d.verdict == "feasible"].groupby(list(by)).premium.median()
     s["feasible_lo"], s["feasible_hi"] = zip(*[wilson(int(round(f * n)), int(n)) for f, n in zip(s.feasible, s.n)])
     return s.reset_index()
