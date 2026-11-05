@@ -2,14 +2,31 @@
 the DC campaign's trial 0 uses the first K days, so every K <= 1,000 is covered exactly) and the first 100 days of the
 validation pool (load seed 20) for checkpoint selection. Usage: labels.py SHARD N -> data/case_b/ac/full/shard-<SHARD>.csv
 (resumable per day). Order: validation days first, then training days in increasing order (small K usable early).
-Ran as 3 shards x 10 workers (21 Oct)."""
+Ran as 3 shards x 10 workers (21 Oct).
+6 Nov: the training days now cover every day the DC campaign's trials 0-29 use at K 10-1,000 (model.training_days on the
+6,938-day pool: trial 0 the first K, trial t a seed-t draw), so TPM-AC trial t trains on the DC trial t's days and is
+paired with SAA-DC and TPM-DC, as RTS-24. Days already labelled (any shard file) are skipped."""
 import logging, multiprocessing, sys, warnings
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import pandas as pd
 
 OUT = Path("data/case_b/ac/full")
-JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in range(1000)]
+POOL_DAYS, SIZES, TRIALS = 6938, (10, 20, 50, 100, 200, 500, 1000), range(30)
+
+
+def trial_positions():
+    """Weather-day positions of every (K, trial) of the DC campaign, in model.training_days order (the pool holds all
+    6,938 days in date order, so a day's index is its position)."""
+    import numpy as np
+    out = set(range(max(SIZES)))  # trial 0: the first K days
+    for k in SIZES:
+        for t in TRIALS[1:]:
+            out |= set(np.random.default_rng(t).choice(POOL_DAYS, k, replace=False).tolist())
+    return sorted(out)
+
+
+JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in trial_positions()]
 
 
 def day_job(job):
@@ -23,7 +40,9 @@ if __name__ == "__main__":
     shard, shards = map(int, sys.argv[1:3])
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"shard-{shard}.csv"
-    done = set(map(tuple, pd.read_csv(path)[["pool", "position"]].drop_duplicates().to_numpy())) if path.exists() else set()
+    done = set()  # every shard file: the job list changed (6 Nov), so a day may sit in another shard's file
+    for f in OUT.glob("shard-*.csv"):
+        done |= set(map(tuple, pd.read_csv(f, usecols=["pool", "position"]).drop_duplicates().to_numpy()))
     todo = [j for j in JOBS[shard::shards] if (j[0], j[2]) not in done]
     print(f"shard {shard}: {len(todo)} days to label", flush=True)
     with ProcessPoolExecutor(10, mp_context=multiprocessing.get_context("spawn")) as pool:
