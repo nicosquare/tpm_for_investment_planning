@@ -7,12 +7,13 @@ data/nocuts/, the campaign files are not touched.
   budget SHARD N  the uncut solves that reached 600 s, again at SAA's budget (3,600 s, 9 threads)
                   -> data/nocuts/budget-1h/<campaign>/days-K/trial-T/milp-eps<eps>.json, budget-1h.csv
 """
-import glob, json, sys
+import glob, json, os, sys
 from pathlib import Path
 
 import pandas as pd
 
-OUT, EPS = Path("data/nocuts"), (0.01, 0.05, 0.10)
+NF = int(os.environ.get("NUMERIC_FOCUS", 0))  # Gurobi NumericFocus; 3: data/nocuts-nf3 (5 Nov)
+OUT, EPS = Path("data/nocuts" if not NF else f"data/nocuts-nf{NF}"), (0.01, 0.05, 0.10)
 CAMPAIGNS = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign",
              "garver-ac": "data/case_b/ac/tiebreak/ac", "rts24-dc": "data/case_b/rts24-864/campaign-w10",
              "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
@@ -32,7 +33,7 @@ def solve(shard, shards):
         for eps in EPS:
             path = out_path(case, folder, eps)
             if not path.exists():
-                r = (solve_a if case == "case-a" else solve_b)(folder, eps, threads=3, cuts=False)
+                r = (solve_a if case == "case-a" else solve_b)(folder, eps, threads=3, cuts=False, numeric_focus=NF)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(r, indent=1))
                 print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
@@ -72,7 +73,7 @@ def budget(shard, shards):
         folder = folders[(r["campaign"], f"days-{r['days']}", r["trial"])]
         path = OUT / "budget-1h" / r["campaign"] / folder.parent.name / folder.name / f"milp-eps{r['eps']:g}.json"
         if not path.exists():
-            res = solve_b(folder, r["eps"], threads=9, cuts=False, time_limit=3600.0)
+            res = solve_b(folder, r["eps"], threads=9, cuts=False, time_limit=3600.0, numeric_focus=NF)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(res, indent=1))
             print(path, res["status"], round(res["solve_seconds"], 1), flush=True)
