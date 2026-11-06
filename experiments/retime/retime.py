@@ -16,13 +16,35 @@ import glob, json, os, socket, sys, time
 from pathlib import Path
 
 OUT, EPS, LIMIT, THREADS = Path("data/retime"), (0.01, 0.05, 0.10), 3600.0, 8
+# Global protocol (notes/experiments.md 0.0, 6 Nov): K 10-1,000; TPM 30 trials; SAA and conservative SAA 30 trials up
+# to K = 100, 5 from 200. Garver AC joins after its refit on the DC trial scenarios.
+SIZES = (10, 20, 50, 100, 200, 500, 1000)
 TPM = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign",
-       "garver-ac": "data/case_b/ac/tiebreak/ac", "rts24-dc": "data/case_b/rts24-864/campaign-w10",
-       "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
+       "rts24-dc": "data/case_b/rts24-864/campaign-w10", "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
 MARGIN, MARGIN_ALPHAS = ("case-a", "garver-dc", "rts24-dc"), (0.0025, 0.005, 0.0125, 0.025)
-SAA = {"case-a": ["data/fits/sweep-6h-k128-pool10k/days-*/trial-*/saa-eps*.json", "data/fits/sweep-6h-k128-pool10k/days-*/trial-*/saa-f*.json"],
-       "garver-dc": ["data/case_b/campaign/days-*/trial-*/saa-eps*.json", "data/case_b/conservative-saa/days-*/trial-*/saa-f*.json"],
-       "rts24-dc": ["data/case_b/rts24-864/campaign/days-*/trial-*/saa-eps0.01.json"]}  # RTS-24: one job per trial
+SAA = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign", "rts24-dc": "data/case_b/rts24-864/campaign"}
+SAA_EXTRA = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/conservative-saa"}  # saa-f<count>.json
+
+
+def saa_trials(k):
+    return range(30) if k <= 100 else range(5)
+
+
+def counts(k):
+    """Failure-day counts SAA and conservative SAA need at K: floor(alpha K) for alpha in {eps/4, eps/2, eps}."""
+    import math
+    return sorted({math.floor(f * e * k + 1e-9) for e in EPS for f in (0.25, 0.5, 1.0)})
+
+
+def recorded_count(case, k, t, c):
+    """Recorded solve seconds of the campaign's solve with c failure days (saa-eps or saa-f file), 0 if none."""
+    import math
+    for e in EPS:
+        if math.floor(e * k + 1e-9) == c:
+            r = recorded(f"{SAA[case]}/days-{k}/trial-{t}/saa-eps{e:g}.json")
+            if r:
+                return r
+    return recorded(f"{SAA_EXTRA[case]}/days-{k}/trial-{t}/saa-f{c}.json")
 
 
 def recorded(path):
@@ -39,21 +61,25 @@ def jobs():
         for case, root in TPM.items():
             for fit in sorted(glob.glob(f"{root}/days-*/trial-*/fit.json")):
                 folder = Path(fit).parent
+                if int(folder.parent.name[5:]) not in SIZES:
+                    continue
                 names = [f"milp-eps{eps:g}" for eps in EPS]
                 if case in MARGIN:  # the TPM with margin's stricter levels (experiments/margin/margin.py)
                     names += [f"milp-alpha{a:g}" for a in MARGIN_ALPHAS]
                 for name in names:
                     out.append((f"{method}/{case}/{folder.parent.name}/{folder.name}/{name}", method, case, str(folder), name,
                                 recorded(folder / f"{name}.json") * (4 if method == "tpm-nocuts" else 1)))
-    for case, patterns in SAA.items():
-        for pattern in patterns:
-            for f in sorted(glob.glob(pattern)):
-                p = Path(f)
-                if case == "rts24-dc":
-                    expected = sum(recorded(x) for x in p.parent.glob("saa*-eps*.json"))
-                    out.append((f"saa/{case}/{p.parent.parent.name}/{p.parent.name}/trial", "saa", case, str(p), "trial", expected))
+    for case, root in SAA.items():
+        for k in SIZES:
+            for t in saa_trials(k):
+                folder = f"{root}/days-{k}/trial-{t}"
+                if case == "rts24-dc":  # one job per trial: the campaign's conservative() over the three eps
+                    expected = sum(recorded(x) for x in Path(folder).glob("saa*-eps*.json")) or 3600.0 * (k >= 100)
+                    out.append((f"saa/{case}/days-{k}/trial-{t}/trial", "saa", case, folder + "/x", "trial", expected))
                 else:
-                    out.append((f"saa/{case}/{p.parent.parent.name}/{p.parent.name}/{p.stem}", "saa", case, str(p), p.stem, recorded(p)))
+                    for c in counts(k):
+                        out.append((f"saa/{case}/days-{k}/trial-{t}/count-{c}", "saa", case, folder + "/x", f"count-{c}",
+                                    recorded_count(case, k, t, c)))
     return sorted(out, key=lambda j: -j[5])
 
 
@@ -85,13 +111,13 @@ def solve_saa(case, source, name):
         from tpm_for_investment_planning.case_a.model import training_days
         train = "data/studies/train-s13-10k"
         load, pv = saa_milp.scenario_inputs(train, training_days(train, k, t))
-        alpha = float(name[7:]) if name.startswith("saa-eps") else (int(name[5:]) + 0.5) / k  # saa-f<count>: as conservative_saa.py
+        alpha = (int(name[6:]) + 0.5) / k  # any alpha with floor(alpha K) = count, as conservative_saa.py
         return saa_milp.solve(load, pv, alpha, saa_milp.instance(train), time_limit=LIMIT, threads=THREADS)
     if case == "garver-dc":
         from tpm_for_investment_planning.case_b import saa
         from tpm_for_investment_planning.case_b.model import load_pool, saa_inputs, training_days
         loads, cf = saa_inputs(training_days(load_pool("data/case_b/train-s10"), k, t))
-        alpha = float(name[7:]) if name.startswith("saa-eps") else (int(name[5:]) + 0.5) / k
+        alpha = (int(name[6:]) + 0.5) / k
         return saa.solve(loads, cf, alpha, time_limit=LIMIT, threads=THREADS)
     # rts24-dc: the campaign's SAA stage for one trial (experiments/rts24/campaign.py), at the protocol's budget
     import importlib.util
