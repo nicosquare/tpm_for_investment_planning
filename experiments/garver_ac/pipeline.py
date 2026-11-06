@@ -5,7 +5,7 @@
              6-hour blocks, checkpoint on the AC validation days (campaign.py fit); --workers GPU shards
   link       decision folders data/case_b/ac/tiebreak/{ac,dc}/days-K/trial-T (K <= 500) linking the TPM-AC fits and
              the DC campaign's fits (experiments/garver), so both are solved and scored on the same eps grid
-  milps      exact-risk TPM MILPs with group cuts and the tie-break at eps 0.01-0.08 and 0.10, in those folders
+  milps      exact-risk TPM MILPs with group cuts and the tie-break at eps 0.01-0.10 (0.09 added 6 Nov), in those folders
   truth      AC truth per plan on the nested reference days of truth_days.csv (truth.py; --shard I/N)
   score      every TPM-AC, TPM-DC and SAA-DC decision under the AC truth -> data/case_b/ac/eps_sweep_scores.csv
 
@@ -19,7 +19,7 @@ from pathlib import Path
 from tpm_for_investment_planning.resources import cores, run, uv, wait_for_gpu
 
 AC = Path("data/case_b/ac")
-EPS = (0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.10)
+EPS = (0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10)
 JOBS = [(k, 0) for k in (10, 20, 50, 100, 200, 500, 1000)] + [(k, t) for t in range(1, 31) for k in (10, 20, 50, 100, 200, 500)]
 HERE = "experiments/garver_ac"
 
