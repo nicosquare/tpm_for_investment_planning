@@ -4,6 +4,8 @@ training pool (load draw 10; the DC campaign's 2,000-day pool, so AC trials draw
 1,000-1,999 added 31 Oct so K = 500 and 1,000 get distinct trials).
 A day fails when the AC OPF (acopf.rts24_shed_mw, Ipopt) sheds more than 1% of its energy or an hour does not converge.
 Order: validation days first, then training days in increasing order (small K usable early).
+6 Nov (global protocol): validation days 100-1,999 added, so the TPM-AC margin validates on the same draws from the
+2,000-day validation pool as the DC margin and conservative SAA; days already labelled in any shard file are skipped.
 
   labels.py SHARD N WORKERS -> data/case_b/rts24-864/ac/labels/shard-<SHARD>.csv (one row per day and plan: ac_ratio,
   unresolved_hours); resumable per day. On the cluster: experiments/rts24/ac/labels.sbatch.
@@ -15,7 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 OUT = Path("data/case_b/rts24-864/ac/labels")
-JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in range(2000)]
+JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in range(2000)] + [("val", 20, p) for p in range(100, 2000)]
 
 
 def day_job(job):
@@ -41,7 +43,9 @@ if __name__ == "__main__":
     shard, shards, workers = map(int, sys.argv[1:4])
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"shard-{shard}.csv"
-    done = set(map(tuple, pd.read_csv(path)[["pool", "position"]].drop_duplicates().to_numpy())) if path.exists() else set()
+    done = set()  # every shard file, so a changed job list never relabels a day
+    for f in OUT.glob("shard-*.csv"):
+        done |= set(map(tuple, pd.read_csv(f, usecols=["pool", "position"]).drop_duplicates().to_numpy()))
     todo = [j for j in JOBS[shard::shards] if (j[0], j[2]) not in done]
     print(f"shard {shard}: {len(todo)} days to label", flush=True)
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
