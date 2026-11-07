@@ -28,7 +28,19 @@ def trial_positions():
     return sorted(out)
 
 
+def validation_positions():
+    """Validation-pool positions the TPM with margin and conservative SAA draw for trials 0-29 at K 10-1,000
+    (experiments/margin/margin.py, experiments/garver/conservative_saa.py: seed 1000 + trial over the 6,938 days)."""
+    import numpy as np
+    out = set()
+    for k in SIZES:
+        for t in TRIALS:
+            out |= set(np.random.default_rng(1000 + t).choice(POOL_DAYS, k, replace=False).tolist())
+    return sorted(out - set(range(100)))  # the first 100 are labelled for checkpoint selection
+
+
 JOBS = [("val", 20, p) for p in range(100)] + [("train", 10, p) for p in trial_positions()]
+JOBS += [("val", 20, p) for p in validation_positions()]  # 7 Nov: the AC margin validates on the DC draws
 
 
 def day_job(job):
