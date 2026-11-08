@@ -49,7 +49,7 @@ def load_fit(fit_dir):
 
 
 def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
-          cuts: bool = False, tiebreak: bool = True, exact: bool = True) -> dict:
+          cuts: bool = False, tiebreak: bool = True, exact: bool = True, numeric_focus: int = 0) -> dict:
     """Solve the MILP and, for small candidate sets, compare it with enumerating the model's exact and PWL risks over
     all plans (G2 beyond D = 5 skips that: 4^D plans). ``encoding``:
     "pwl" (sp-tpm, ``points`` per curve) or "max" (max approximation, SPN-Max). ``cuts``: add the categorical group
@@ -73,6 +73,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     milp.Params.OutputFlag = 0
     milp.Params.TimeLimit = time_limit
     milp.Params.Threads = threads
+    milp.Params.NumericFocus = numeric_focus  # 3 cures the uncut misses of the exact check alone (5 Nov)
     levels = {c: range(candidates[c] + 1) for c in corridors}
     selectors = [[milp.addVar(vtype=gp.GRB.BINARY, name=f"n_{c}_{k}") for k in levels[c]] for c in corridors]
     decisions = [milp.addVar(vtype=gp.GRB.INTEGER, lb=0, ub=candidates[c], name=f"n_{c}") for c in corridors]

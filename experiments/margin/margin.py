@@ -61,7 +61,7 @@ def validation(case):
         ref = pd.read_csv("data/studies/reference_summary.csv")
         ref["key"] = list(zip(ref.battery_option_id, ref.solar_option_id))
         truth = ref.set_index("key")[["p", "lo", "hi", "cost"]]
-        return fail, truth, {e: truth[truth.p <= e].cost.min() for e in EPS}
+        return fail, truth, {e: truth[truth.hi <= e].cost.min() for e in EPS}  # interval rule (global protocol; same optima)
     if case == "b":
         from tpm_for_investment_planning.case_b.model import load_pool
         val = load_pool("data/case_b/val-s20")
@@ -92,7 +92,7 @@ if __name__ == "__main__":
             for alpha in alphas:
                 path = folder / f"milp-alpha{alpha:g}.json"
                 if not path.exists():
-                    r = solve(folder, alpha, threads=3, cuts=True)
+                    r = solve(folder, alpha, threads=8, time_limit=3600.0, cuts=False, numeric_focus=3)  # global protocol (8 Nov)
                     path.write_text(json.dumps(r, indent=1))
                     print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
     elif stage == "score":
