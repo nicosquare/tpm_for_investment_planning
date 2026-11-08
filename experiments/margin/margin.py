@@ -92,7 +92,7 @@ if __name__ == "__main__":
             for alpha in alphas:
                 path = folder / f"milp-alpha{alpha:g}.json"
                 if not path.exists():
-                    r = solve(folder, alpha, threads=3, cuts=True)
+                    r = solve(folder, alpha, threads=8, time_limit=3600.0, cuts=False, numeric_focus=3)  # global protocol (8 Nov)
                     path.write_text(json.dumps(r, indent=1))
                     print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
     elif stage == "score":
