@@ -21,7 +21,7 @@ OUT, EPS, LIMIT, THREADS = Path("data/retime"), (0.01, 0.05, 0.10), 3600.0, 8
 SIZES = (10, 20, 50, 100, 200, 500, 1000)
 TPM = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign",
        "rts24-dc": "data/case_b/rts24-864/campaign-w10", "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
-MARGIN, MARGIN_ALPHAS = ("case-a", "garver-dc", "rts24-dc"), (0.0025, 0.005, 0.0125, 0.025)
+MARGIN, MARGIN_ALPHAS = ("case-a", "garver-dc", "rts24-dc", "rts24-ac"), (0.0025, 0.005, 0.0125, 0.025)  # rts24-ac: 8 Nov (AC validation labels)
 SAA = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign", "rts24-dc": "data/case_b/rts24-864/campaign"}
 SAA_EXTRA = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/conservative-saa"}  # saa-f<count>.json
 
