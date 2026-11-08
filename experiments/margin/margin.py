@@ -61,7 +61,7 @@ def validation(case):
         ref = pd.read_csv("data/studies/reference_summary.csv")
         ref["key"] = list(zip(ref.battery_option_id, ref.solar_option_id))
         truth = ref.set_index("key")[["p", "lo", "hi", "cost"]]
-        return fail, truth, {e: truth[truth.p <= e].cost.min() for e in EPS}
+        return fail, truth, {e: truth[truth.hi <= e].cost.min() for e in EPS}  # interval rule (global protocol; same optima)
     if case == "b":
         from tpm_for_investment_planning.case_b.model import load_pool
         val = load_pool("data/case_b/val-s20")
