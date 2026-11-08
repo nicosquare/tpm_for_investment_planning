@@ -1,7 +1,8 @@
 """RTS-24 AC campaign (30 Oct), as Garver-AC: TPM-AC trained on the AC labels (labels.py: all 864 plans on the 2,000
 training days and 100 validation days), and every TPM-AC, TPM-DC and SAA-DC decision scored under the AC truth (truth.py).
-Fits as the DC campaign (C = 128, 6-hour blocks, loss joint NLL + 10 x NLL(failure | plan)), checkpoint on the AC
-validation days. Trial 0 uses the first K days, the DC campaign's trial 0; trial t a seed-t draw from the 2,000 labelled
+Fits as the DC campaign (C = 128, 6-hour blocks, loss joint NLL + 10 x NLL(failure | plan)), checkpoint on every
+labelled AC validation day (8 Nov refit: the 2,000-day validation pool; the 30 Oct fits used its first 100 days, one
+winter, and are kept in ac/campaign-val100/). Trial 0 uses the first K days, the DC campaign's trial 0; trial t a seed-t draw from the 2,000 labelled
 days, the same days as the DC campaign's trial t (refit 1 Nov; the 1,000-day run is in ac/campaign-pool1000/). A day fails when more than 1% of its energy is shed or an hour does not converge.
   fits SHARD N    -> data/case_b/rts24-864/ac/campaign/days-K/trial-T (risk.csv, model.pt, fit.json)
   milps SHARD N   exact-risk TPM-AC MILPs (group cuts, tie-break) at eps 0.01 / 0.05 / 0.10
