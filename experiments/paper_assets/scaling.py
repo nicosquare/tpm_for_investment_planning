@@ -17,7 +17,7 @@ from collections import defaultdict
 CASES = {
     "A": ("data/fits/sweep-6h-k128-pool10k", "data/fits/sweep-6h-k128-pool10k"),
     "Garver": ("data/case_b/campaign", "data/case_b/campaign"),
-    "RTS-24": ("data/case_b/rts24/campaign-w10", "data/case_b/rts24/campaign"),
+    "RTS-24": ("data/case_b/rts24-864/campaign-w10", "data/case_b/rts24-864/campaign"),  # the 864-plan instance
 }
 TIME_LIMIT = 9  # Gurobi status
 

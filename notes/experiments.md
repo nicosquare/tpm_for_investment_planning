@@ -15,26 +15,40 @@ Status: Case A, Garver (DC and AC), RTS-24 (DC) and the TPM reliability margin (
 
 ## 0. Common elements
 
-### 0.0 Protocol agreed for the paper (29 October)
+### 0.0 Global protocol (agreed 6 Nov; replaces the 29 Oct protocol)
 
-- **Common grid.** Every case is reported for K in {50, 100, 200, 500, 1,000} training days and epsilon in {0.01, 0.05,
-  0.10}; the smaller (10, 20) and larger (2,000) sizes stay in the supplementary data.
-- **One objective for the TPM.** $\mathcal{L} = \mathrm{NLL}(x, Y, \xi) + w \cdot \mathrm{NLL}(Y \mid x)$; $w = 0$ is the joint
-  likelihood. Case A and Garver use $w = 0$, RTS-24 uses $w = 10$ (ablation in section 4.2). No refit of Case A or Garver.
-- **Tie-break is canonical** for the TPM and for SAA in every case (sections 0.3 and 0.4). In Case A it is inactive in
-  practice (section 1.2).
-- **SAA trials.** TPM: 30 per K everywhere. SAA and conservative SAA: 30 up to 100 days (RTS-24: 10) and 5 from 200
-  days. Above 200 days the SAA solves in the transmission cases mostly end at the one-hour limit with no plan, so more
-  trials would add hours of solver time and no information; the paper reports n per cell and the share at the limit.
-  Conservative SAA is a baseline in every case: run in Garver, RTS-24 and Case A (Case A: 10 trials per K, K up to
-  1,000, validation days from the 1,000-day validation pool).
-- **Reliability-margin TPM** (section 6) is in the paper; the text must explain why the margin is introduced (the
-  learned risk errs both ways, and the margin validates the plan on the same extra days conservative SAA uses).
+One protocol for the three test systems. AC items apply to the two transmission cases only.
+
+| Item | Rule |
+|---|---|
+| Training sizes | K in {10, 20, 50, 100, 200, 500, 1,000} in every case (Case A's K = 2,000 is dropped; its 10 and 20 are added). The main text may show 50-1,000; every K is reported somewhere |
+| Trial draw | trial 0 the first K scenarios, trial t a seed-t draw from the case's training pool; every method of a trial uses the same scenarios, and under AC the same scenarios as under DC |
+| TPM trials | 30 per K (trials 0-29), every case and physics |
+| SAA and conservative SAA trials | 30 per K up to K = 100, 5 from K = 200, every case. From K = 200 SAA mostly ends at the time limit in the transmission cases, so more trials add solver hours and little information; the paper states n per cell, the share at the limit, and compares methods with paired tests on shared trials |
+| Nonadequacy limits | eps in {0.01, 0.05, 0.10} in every comparison; Garver AC's extra limits (0.02-0.08) are a separate figure |
+| Methods | TPM, TPM with reliability margin, SAA, conservative SAA (alpha in {eps/4, eps/2, eps}). Under AC: TPM-AC, TPM-AC with margin, TPM-DC, SAA-DC, conservative SAA-DC |
+| TPM model | C = 128, 6-hour blocks, loss $\mathrm{NLL}(x, Y, \xi) + w \cdot \mathrm{NLL}(Y \mid x)$ with w = 0 (Case A, Garver) and w = 10 (RTS-24, many plans near eps; section 4.2); rule stated in the paper, no refit |
+| Validation scenarios | checkpoint selection on the case's validation pool; TPM with margin and conservative SAA validate on the same K scenarios drawn from it (seed 1000 + trial), with the labels of the physics the method plans with (AC margin: AC labels, at least 1,000 AC validation scenarios) |
+| Reference and verdicts | large-sample reference with Wilson 95% intervals; safe / indistinguishable / unsafe / no plan; optimum = cheapest plan whose interval lies below eps; reference extended for returned plans whose verdict depends on more scenarios, by rules written before running |
+| MILP | exact-risk check and tie-break (lowest model risk among equal-cost plans) in every case; group cuts as decided after the no-cuts assessment |
+| Solve budget | every solve of every method: 3,600 s, 8 threads, one thread per physical core, one machine type (ciai CPU nodes, AMD EPYC 7742); times in the paper come from this re-time |
+| Analysis | safe share and Wilson bands per K, median premium of safe decisions, solve time and share at the limit, exact McNemar tests on shared trials |
+
 - **Label convention.** As in the paper (equations and Fig. 1): $Y = 1$ adequate, $Y = 0$ shortfall; the constraint is
   $\mathbb{P}(Y = 1 \mid x) \ge 1 - \varepsilon$ everywhere. "Shortfall probability" is used in words for its complement, with no
   symbol. The code labels the shortfall as 1 and encodes the equivalent shortfall form.
-- **Hardware** is stated with the end-to-end effort table, not in the setup; the setup keeps one sentence on the
-  solver budgets (TPM 10 min and 3 threads, SAA 1 h and 9 threads).
+- **Reliability margin.** The text explains why it is introduced: the learned risk errs both ways, and the margin
+  validates the plan on the same extra scenarios conservative SAA uses.
+- **Hardware** is stated with the end-to-end effort table.
+
+### 0.0b Work to reach the global protocol (6 Nov)
+
+| Case | Work |
+|---|---|
+| Case A | TPM fits, MILPs (with margin levels) and SAA at K = 10 and 20 (30 trials); conservative SAA from 10 to 30 trials at K <= 100 (extra failure-day counts only); drop K = 2,000 from the tables; margin optimum on the interval rule (code only, same optima) |
+| Garver | AC labels on every DC trial scenario (running on srv-01); AC refit, 30 trials, K 10-1,000, MILPs; AC validation labels (about 2,000 days) and TPM-AC margin MILPs; conservative SAA-DC scored under AC; reference extensions for new plans |
+| RTS-24 | SAA and conservative SAA from 10 to 30 trials at K <= 100; AC validation labels (about 2,000 days, cluster) and TPM-AC margin MILPs; reference extensions for new plans |
+| All | re-time every solve under the protocol (ciai); notebooks, notes sections 1-6 and the paper tables from the final outputs |
 
 ### 0.1 The problem
 
