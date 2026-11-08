@@ -17,7 +17,7 @@ import numpy as np, pandas as pd
 
 ROOT = Path("data/case_b/ac")
 OUT = ROOT / "protocol-fits"
-POOL_DAYS, CHECKPOINT_DAYS = 6938, 100  # training pool size; validation days used for checkpoint selection
+POOL_DAYS = 6938  # training pool size (days in position order)
 TAU, PLANS, SIZES = 0.01, 96, (10, 20, 50, 100, 200, 500, 1000)
 
 
@@ -65,8 +65,11 @@ def fit(days, trial=0):
         return
     table = labels()
     chosen = positions(days, trial)
-    assert set(chosen) <= complete(table, "train") and set(range(CHECKPOINT_DAYS)) <= complete(table, "val"), "labels incomplete"
-    table_val = table[(table.pool == "val") & (table.position < CHECKPOINT_DAYS)]  # checkpoint selection: the first 100
+    val_days = complete(table, "val")
+    assert set(chosen) <= complete(table, "train") and len(val_days) >= 6000, "labels incomplete"
+    # checkpoint selection on every labelled validation day (8 Nov; 6,937 of the 6,938-day pool, as the DC fits): the
+    # first 100 days used before are one winter, whose failure rates differ from the year's by about 0.16 per plan
+    table_val = table[(table.pool == "val") & table.position.isin(val_days)]
     validation = frame(table_val, "val", 20).groupby("config_index").failure.mean().reindex(range(PLANS)).to_numpy()
     train = frame(table[(table.pool == "train") & table.position.isin(chosen)], "train", 10)
     device = "cuda" if torch.cuda.is_available() else "cpu"
