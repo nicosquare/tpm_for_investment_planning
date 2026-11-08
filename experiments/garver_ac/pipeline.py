@@ -34,7 +34,7 @@ def fit_shard(i, a):
 
 def milp(folder, eps):
     from tpm_for_investment_planning.case_b.milp import solve
-    r = solve(folder, eps, threads=3, cuts=True)
+    r = solve(folder, eps, threads=8, time_limit=3600.0, cuts=False, numeric_focus=3)  # global protocol (8 Nov)
     (Path(folder) / f"milp-eps{eps:g}.json").write_text(json.dumps(r, indent=1))
     return f"{folder} eps={eps:g} status={r['status']} {r['solve_seconds']:.1f}s"
 
