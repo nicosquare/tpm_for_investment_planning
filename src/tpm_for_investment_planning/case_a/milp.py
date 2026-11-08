@@ -66,7 +66,7 @@ def log_ratio_records(model, eps: float | None, points: int = 9):
 
 
 def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, encoding: str = "pwl", points: int = 9,
-          cuts: bool = False, exact: bool = True) -> dict:
+          cuts: bool = False, exact: bool = True, numeric_focus: int = 0) -> dict:
     """Solve the MILP and compare it with enumerating the model's exact and PWL risks. ``encoding``: "pwl" (sp-tpm,
     ``points`` per curve) or "max" (max approximation, the original paper's SPN-Max). ``cuts``: add the categorical
     group no-good cuts (``encoding.group_cut_callback``). ``exact`` (canonical since 26 Oct): the PWL is attached at
@@ -84,6 +84,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     milp.Params.OutputFlag = 0
     milp.Params.TimeLimit = time_limit
     milp.Params.Threads = threads
+    milp.Params.NumericFocus = numeric_focus  # 3 cures the uncut misses of the exact check alone (5 Nov)
     selectors = [
         [milp.addVar(vtype=gp.GRB.BINARY, name=f"battery_{k}") for k in range(len(batteries))],
         [milp.addVar(vtype=gp.GRB.BINARY, name=f"solar_{k}") for k in range(len(solars))],
@@ -106,6 +107,7 @@ def solve(fit_dir, eps: float, *, time_limit: float = 600.0, threads: int = 3, e
     if cuts:
         group = group_cut_callback(selectors, log_ratio_records(model, None, points), limit)
         milp.Params.PreCrush = 1
+    if cuts or exact:  # the exact check's lazy cuts need it too: without the group cuts, 1 of 540 Case A solves missed the optimum (4 Nov)
         milp.Params.Presolve = 0  # with presolve, valid callback cuts made Gurobi miss the optimum in 1-5 of ~600 solves (22 Oct)
     if exact:
         exact_check = exact_cut_callback(selectors, lambda orders: risk[orders[:, 0], orders[:, 1]], eps)

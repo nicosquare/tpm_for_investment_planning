@@ -18,7 +18,11 @@ import numpy as np
 import pandas as pd
 
 CAMPAIGN, TRAIN, VAL = Path("data/fits/sweep-6h-k128-pool10k"), "data/studies/train-s13-10k", "data/studies/val-s2001"
-EPS, DAYS, TRIALS = (0.01, 0.05, 0.10), (50, 100, 200, 500, 1000), range(10)
+EPS, DAYS = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)  # global protocol (8 Nov): K 10-1,000
+
+
+def trials(k):
+    return range(30) if k <= 100 else range(5)  # 30 trials up to K = 100, 5 beyond (global protocol)
 
 
 def count(alpha, k):
@@ -67,7 +71,7 @@ def select():
     fail, truth, optimum = validation()
     rows = []
     for k in DAYS:
-        for t in TRIALS:
+        for t in trials(k):
             src = sources(k, t)
             days = np.random.default_rng(1000 + t).choice(len(fail), min(k, len(fail)), replace=False)
             for e in EPS:
@@ -96,7 +100,7 @@ def select():
 if __name__ == "__main__":
     if sys.argv[1] == "solve":
         shard, n = int(sys.argv[2]), int(sys.argv[3])
-        jobs = [(int(sys.argv[4]), int(sys.argv[5]))] if len(sys.argv) > 4 else [(k, t) for k in DAYS for t in TRIALS][shard::n]
+        jobs = [(int(sys.argv[4]), int(sys.argv[5]))] if len(sys.argv) > 4 else [(k, t) for k in DAYS for t in trials(k)][shard::n]
         solve(jobs)
     else:
         select()
