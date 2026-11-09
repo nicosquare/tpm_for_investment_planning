@@ -354,3 +354,4 @@ stages 3-4 applied to every returned plan. RTS-24 AC: 125, 188, 189, 437, 492, 5
 Garver AC: 21101, 30001 to 1,000 days; 12100, 22100, 30000, 30110, 31100, 31110 to 2,000 (`garver_ac/truth_days.csv`).
 Scores are then recomputed and the rule applied again to the plans the extension moves.
 Stage 8 outcome: Garver AC has no plan left under the rule, its optima are 110 at eps 0.01-0.06 and 80 at 0.07-0.10. In RTS-24 AC plan 575 now has its upper bound within 1 point of eps and goes to 2,000 days.
+Plan 575 on 2,000 days: 3.55%. TPM-DC with margin added under AC (9 Nov, the DC margin's plans scored on the AC reference); under the same rule its plans 468, 478, 684, 734 go to 1,000 days.

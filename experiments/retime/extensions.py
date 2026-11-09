@@ -28,7 +28,9 @@ m = pd.read_csv("data/margin/b-ac.csv")
 codes = m.plan.dropna().map(lambda t: "".join(c for c in str(t) if c.isdigit()))
 ref = g.dropna(subset=["plan"]).drop_duplicates("plan").set_index("plan")
 m = pd.DataFrame(dict(plan=codes, eps=m.loc[codes.index, "eps"])).join(ref[["days_ref", "rate"]], on="plan")
-listing("garver", pd.concat([g, m]))
+d = pd.read_csv("data/margin/b-dc-ac.csv").dropna(subset=["plan"])
+d = pd.DataFrame(dict(plan=d.plan.map(lambda t: "".join(c for c in str(t) if c.isdigit())), eps=d.eps, days_ref=d.ref_days, rate=d.true_p))
+listing("garver", pd.concat([g, m, d]))
 
 r = pd.read_csv("data/case_b/rts24-864/ac/scores.csv").rename(columns={"ac_days": "days_ref", "ac_p": "rate"})[["plan", "eps", "days_ref", "rate"]]
 m = pd.read_csv("data/margin/rts24-ac.csv").dropna(subset=["plan"])
@@ -39,4 +41,6 @@ per["failure"] = (per.ac_ratio > 0.01) | (per.unresolved_hours > 0)
 per = per.groupby("config_index").failure.agg(["mean", "size"])
 m["plan"] = [index[ast.literal_eval(t)] for t in m.plan]
 m = m.assign(rate=per["mean"].reindex(m.plan).to_numpy(), days_ref=per["size"].reindex(m.plan).to_numpy())[["plan", "eps", "days_ref", "rate"]]
-listing("rts24", pd.concat([r, m]))
+d = pd.read_csv("data/margin/rts24-864-dc-ac.csv").dropna(subset=["plan"])
+d = pd.DataFrame(dict(plan=[index[ast.literal_eval(t)] for t in d.plan], eps=d.eps, days_ref=d.ref_days, rate=d.true_p))
+listing("rts24", pd.concat([r, m, d]))

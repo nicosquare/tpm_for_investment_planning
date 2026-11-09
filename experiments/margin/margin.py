@@ -8,6 +8,8 @@ CASE rts24 is the 1,536-plan (DC-pre-screened) record; rts24-864 the paper's 864
 CASE b-ac and rts24-ac (9 Nov): TPM-AC, validated on the same draws with AC labels, scored on the AC reference.
   milps CASE SHARD N   the extra MILPs (alpha = eps/4, eps/2) -> FIT/milp-alpha<alpha>.json
   score CASE           -> data/margin/CASE.csv (one row per K, trial, eps: the margin's plan, verdict, cost gap)
+  score-ac CASE        TPM-DC with margin under AC (9 Nov): the DC margin's plans of CASE (b, rts24-864), validated on DC labels,
+                       scored on the AC reference -> data/margin/CASE-dc-ac.csv
 """
 import glob, json, sys
 from pathlib import Path
@@ -118,8 +120,29 @@ def validation(case):
     return fail, truth, {e: truth[truth[rule] <= e].cost.min() if (truth[rule] <= e).any() else np.nan for e in EPS}
 
 
+def score_ac(case):
+    import ast
+    _, truth, optimum = ac_validation({"b": "b-ac", "rts24-864": "rts24-ac"}[case])
+    d = pd.read_csv(OUT / f"{case}.csv")
+    rows = []
+    for r in d.to_dict("records"):
+        key = ast.literal_eval(r["plan"]) if isinstance(r["plan"], str) else None
+        row = dict(case=case, days=r["days"], trial=r["trial"], eps=r["eps"], plan=r["plan"] if key else None, verdict="no plan")
+        if key:
+            t = truth.loc[[key]].iloc[0]
+            row.update(true_p=t.p, ref_days=t.n, verdict="unsafe" if t.lo > r["eps"] else ("indist." if t.hi > r["eps"] else "safe"),
+                       cost_gap=t.cost / optimum[r["eps"]] - 1)
+        rows.append(row)
+    out = pd.DataFrame(rows)
+    out.to_csv(OUT / f"{case}-dc-ac.csv", index=False)
+    print(out.assign(safe=out.verdict == "safe").pivot_table(index="days", columns="eps", values="safe").round(2).to_string())
+
+
 if __name__ == "__main__":
     stage, case = sys.argv[1], sys.argv[2]
+    if stage == "score-ac":
+        score_ac(case)
+        sys.exit()
     if stage == "milps":
         shard, n = int(sys.argv[3]), int(sys.argv[4])
         solve = solver(case)
