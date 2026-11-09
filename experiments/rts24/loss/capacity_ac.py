@@ -7,6 +7,7 @@ first 200 AC reference days under all 864 plans (truth.py's nested order).
   run SHARD N      fits of JOBS[SHARD::N] (one process per GPU) -> ac/capacity/<model>/days-K/trial-T (risk.csv, fit.json)
   einet SHARD N    the EiNet fits (EINET_JOBS[SHARD::N]), same outputs
   milps SHARD N    TPM MILPs of the shallow fits at K = 1,000 (eps 0.05, 0.10): MILP size and solve time against C
+                   (9 Nov rerun: checkpoint on the 2,000 AC validation days, MILPs without group cuts; the 2 Nov run is ac/capacity-val100)
   score            risk error against the AC reference, held-out NLL, decisions by enumerating the model's risk
                    (cheapest plan with model risk <= eps, as the exact-risk MILP) and verdicts -> ac/capacity/scores.csv
 """
@@ -173,7 +174,7 @@ def milps(shard, shards):
         for eps in EPS:
             path = folder / f"milp-eps{eps:g}.json"
             if not path.exists():
-                r = solve(folder, eps, threads=3, cuts=True)
+                r = solve(folder, eps, threads=8, time_limit=3600.0, cuts=False, numeric_focus=3)  # global protocol
                 path.write_text(json.dumps(r, indent=1))
                 print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
 
