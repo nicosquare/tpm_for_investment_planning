@@ -44,14 +44,14 @@ def fig_scaling(rows, panels=("seconds_median", "constraints")):
         opts += ", xlabel={Training scenarios $K$}" if last else ", xticklabels={}"
         out = []
         if first:  # the dummy plots come first: legend entries are matched to plots in order
-            opts += ", legend columns=3, legend style={at={(0.5,1.04)}, anchor=south, /tikz/every even column/.append style={column sep=3pt}}"
+            opts += ", legend columns=-1, legend style={at={(0.5,1.04)}, anchor=south, font=\\scriptsize, /tikz/every even column/.append style={column sep=4pt}}"
         out.append(rf"\begin{{axis}}[{opts}]")
         if first:
             for _, style, name in CASES:
                 out.append(rf"\addplot[{style}, line width=0.9pt, no marks] coordinates {{(1,1)}}; \addlegendentry{{\{name}}}")
             out.append(r"\addplot[mRef, saa line] coordinates {(1,1)}; \addlegendentry{\nmSAA} \addplot[mRef, tpm line] coordinates {(1,1)}; \addlegendentry{\nmTPM}")
         if limit:
-            out.append(rf"\addplot[ref] coordinates {{(8,{limit}) (1500,{limit})}}; \node[font=\scriptsize,anchor=north east,text=mRef,inner sep=1.5pt] at (axis cs:1150,{limit}) {{1-hour limit}};")
+            out.append(rf"\addplot[ref] coordinates {{(8,{limit}) (1500,{limit})}}; \node[font=\scriptsize,anchor=north east,text=mRef,inner sep=1.5pt,align=right] at (axis cs:1150,{limit}) {{1-hour limit\\hollow: median at the limit}};")
         for case, style, _ in CASES:
             for method, line in (("SAA", "saa line"), ("TPM", "tpm line")):
                 pts, coords = series(rows, case, method, column)
@@ -99,7 +99,7 @@ def fig_feasible(rows, margin_systems):
            r"\begin{groupplot}[group style={group size=3 by 3, horizontal sep=6pt, vertical sep=10pt,"
            r" xticklabels at=edge bottom, yticklabels at=edge left}, paperaxis, scale only axis, width=(\textwidth-2cm-12pt)/3, height=0.12\textwidth,"
            r" ybar stacked, /pgf/bar width=16pt, xmin=0.4, xmax=4.6, ymin=0, ymax=1, xtick={1,2,3,4}, grid=none, ymajorgrids,"
-           r" xticklabels={\nmTPM,\nmTPMv,\nmSAA,\nmSAAv}, xticklabel style={align=center, font=\scriptsize},"
+           r" xticklabels={\nmTPM,\nmTPMv,\nmSAA,\nmSAAv}, xticklabel style={align=center, font=\scriptsize, text height=1.7ex, text depth=0.3ex},"
            r" ytick={0,0.25,0.5,0.75,1}, yticklabels={0,,0.5,,1}, title style={font=\footnotesize, yshift=-4pt}, ylabel style={align=center, font=\scriptsize}]"]
     for i, (system, _, name) in enumerate(SYSTEMS):
         for j, eps in enumerate(EPS):
@@ -205,7 +205,7 @@ def fig_garver_ac(plans, pooled):
            r" ylabel={AC-feasible trials (\%)}, ytick={0,0.25,0.5,0.75,1}, yticklabels={0,25,50,75,100},"
            r" xlabel style={name=garverFeasXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.12)}, anchor=north},"
            r" ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south},"
-           r" legend columns=3, legend style={at={(0.5,1.03)}, anchor=south, /tikz/every even column/.append style={column sep=4pt}}]",
+           r" legend columns=-1, legend style={at={(0.5,1.03)}, anchor=south, font=\scriptsize, /tikz/every even column/.append style={column sep=3pt}}]",
            shade]
     for method, style, label in (("tpm-ac", "tpm", r"\nmTPMac"), ("tpm-dc", "tpmdc", r"\nmTPMdc"), ("saa-dc", "saa", r"\nmSAAdc"),
                                  ("tpm-ac-m", "tpmmargin", r"\nmTPMacv"), ("tpm-dc-m", "tpmdc, mark=square", r"\nmTPMdcv"), ("saa-c-dc", "saacons", r"\nmSAAdcv")):
@@ -218,7 +218,7 @@ def fig_garver_ac(plans, pooled):
             r"\pgfresetboundingbox",
             r"\path[use as bounding box]",
             r"    ([xshift=-1cm]garverFeas.south west |- garverFeasBottom)",
-            r"    rectangle ([xshift=0.2cm,yshift=0.95cm]garverFeas.north east);",
+            r"    rectangle ([xshift=0.2cm,yshift=0.6cm]garverFeas.north east);",
             r"\end{tikzpicture}%", ""]
     return HEADER.format(src="paper/assets/data/garver_ac_plans.csv and garver_ac_pooled.csv") + "\n".join(out) + "\n"
 
