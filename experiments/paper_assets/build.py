@@ -32,47 +32,63 @@ METHODS = [("tpm", "tpm", "nmTPM"), ("tpm-m", "tpmmargin", "nmTPMv"), ("saa", "s
 EPS = ("0.01", "0.05", "0.1")
 
 
-def fig_scaling(rows, panels=("seconds_median", "constraints")):
-    """Solve time and model size against K; all cases in each panel, a method told apart by line and marker."""
+def fig_scaling(rows):
+    """Solve time (top) and model size (bottom) against K, all cases per panel, method by line and marker. Both panels
+    share one tikzpicture so their plot boxes have the same width and left edge (layout by Mohannad, 10 Nov)."""
     rows = [r for r in rows if MIN_K <= int(r["K"]) <= MAX_K]
-    spec = {"seconds_median": ("Solve time (s)", 3600, 0.05, 20000, "ytick={0.1,1,10,100,1000,10000}"), "constraints": ("MILP constraints", None, 3000, 5000000, "")}
+    xt = r"xtick={10,20,50,100,200,500,1000}"
+    out = [r"% Both panels share one tikzpicture so their plot boxes have the same width and left edge; the y labels sit at a fixed offset.",
+           r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
+           r"\begin{axis}[paperaxis, name=scaleTime, scale only axis, width=\columnwidth-1.55cm, height=0.26\columnwidth, xmode=log, ymode=log,"
+           r" xmin=8, xmax=1500, ymin=0.05, ymax=20000, ylabel={Solve time (s)}, ylabel style={at={(axis description cs:-0.11,0.5)}, anchor=south}, "
+           + xt + r", xticklabels={}, ytick={0.1,1,10,100,1000,10000}, legend columns=-1, legend style={name=scaleLegend, at={(0.5,1.03)}, anchor=south,"
+           r" /tikz/every even column/.append style={column sep=6pt}}]"]
+    for _, style, name in CASES:  # the dummy plots come first: legend entries are matched to plots in order
+        out.append(rf"\addplot[{style}, line width=0.9pt, no marks] coordinates {{(1,1)}}; \addlegendentry{{\{name}}}")
+    out.append(r"\addplot[mRef, saa line] coordinates {(1,1)}; \addlegendentry{\nmSAA} \addplot[mRef, tpm line] coordinates {(1,1)}; \addlegendentry{\nmTPM}")
+    out.append(r"\addplot[ref] coordinates {(8,3600) (1500,3600)}; \node[font=\scriptsize,anchor=north west,text=mRef,inner sep=1.5pt] at (axis cs:8.5,3600) {1-hour limit};")
+    out += scaling_series(rows, "seconds_median")
+    out += [r"\end{axis}",
+            r"\begin{axis}[paperaxis, name=scaleCons, at={(scaleTime.south)}, anchor=north, yshift=-6pt, scale only axis, width=\columnwidth-1.55cm,"
+            r" height=0.26\columnwidth, xmode=log, ymode=log, xmin=8, xmax=1500, ymin=500, ymax=5000000, ytick={1000,10000,100000,1000000},"
+            r" ylabel={MILP constraints}, ylabel style={at={(axis description cs:-0.11,0.5)}, anchor=south}, " + xt
+            + r", xticklabels={10,20,50,100,200,500,1{,}000}, xlabel={Training scenarios $K$}]"]
+    out += scaling_series(rows, "constraints") + [r"\end{axis}", r"\end{tikzpicture}%"]
+    return HEADER.format(src="paper/assets/data/scaling.csv") + "\n".join(out) + "\n"
 
-    def axis(column, first, last):
-        ylabel, limit, ymin, ymax, ytick = spec[column]
-        opts = (f"paperaxis, height=0.5\\columnwidth, xmode=log, ymode=log, xmin=8, xmax=1500, ymin={ymin}, ymax={ymax}, ylabel={{{ylabel}}}"
-                + ", xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1\\,000}" + (f", {ytick}" if ytick else ""))
-        opts += ", xlabel={Training scenarios $K$}" if last else ", xticklabels={}"
-        out = []
-        if first:  # the dummy plots come first: legend entries are matched to plots in order
-            opts += ", legend columns=-1, legend style={at={(0.5,1.04)}, anchor=south, font=\\scriptsize, /tikz/every even column/.append style={column sep=4pt}}"
-        out.append(rf"\begin{{axis}}[{opts}]")
-        if first:
-            for _, style, name in CASES:
-                out.append(rf"\addplot[{style}, line width=0.9pt, no marks] coordinates {{(1,1)}}; \addlegendentry{{\{name}}}")
-            out.append(r"\addplot[mRef, saa line] coordinates {(1,1)}; \addlegendentry{\nmSAA} \addplot[mRef, tpm line] coordinates {(1,1)}; \addlegendentry{\nmTPM}")
-        if limit:
-            out.append(rf"\addplot[ref] coordinates {{(8,{limit}) (1500,{limit})}}; \node[font=\scriptsize,anchor=north east,text=mRef,inner sep=1.5pt,align=right] at (axis cs:1150,{limit}) {{1-hour limit\\hollow: median at the limit}};")
-        for case, style, _ in CASES:
-            for method, line in (("SAA", "saa line"), ("TPM", "tpm line")):
-                pts, coords = series(rows, case, method, column)
-                out.append(rf"\addplot[{style}, {line}, mark size=1.4pt] coordinates {{{coords}}};")
-                if column == "seconds_median" and method == "SAA":
-                    hit = " ".join(f"({r['K']},{r[column]})" for r in pts if float(r[column]) >= 3599)
-                    if hit:
-                        out.append(rf"\addplot[only marks, mark=square*, mark size=1.4pt, {style}, mark options={{fill=white}}] coordinates {{{hit}}};")
-        out.append(r"\end{axis}")
-        return "\n".join(out)
 
-    body = "\n\\vspace{2pt}\n".join(
-        r"\begin{tikzpicture}" + "\n" + axis(c, n == 0, n == len(panels) - 1) + "\n" + r"\end{tikzpicture}" for n, c in enumerate(panels))
-    return HEADER.format(src="paper/assets/data/scaling.csv") + body + "\n"
+def scaling_series(rows, column):
+    """One line per case and method; hollow markers where the median SAA solve reaches the one-hour limit."""
+    out = []
+    for case, style, _ in CASES:
+        for method, line in (("SAA", "saa line"), ("TPM", "tpm line")):
+            pts, coords = series(rows, case, method, column)
+            out.append(rf"\addplot[{style}, {line}, mark size=1.4pt] coordinates {{{coords}}};")
+            hit = " ".join(f"({r['K']},{r[column]})" for r in pts if float(r[column]) >= 3599)
+            if column == "seconds_median" and method == "SAA" and hit:
+                out.append(rf"\addplot[only marks, mark=square*, mark size=1.4pt, {style}, mark options={{fill=white}}] coordinates {{{hit}}};")
+    return out
+
+
+def fig_scaling_constraints(rows):
+    """Model size against K on its own (not in the paper's text)."""
+    rows = [r for r in rows if MIN_K <= int(r["K"]) <= MAX_K]
+    out = [r"\begin{tikzpicture}",
+           r"\begin{axis}[paperaxis, height=0.5\columnwidth, xmode=log, ymode=log, xmin=8, xmax=1500, ymin=3000, ymax=5000000, ylabel={MILP constraints},"
+           r" xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1{,}000}, xlabel={Training scenarios $K$}, legend columns=3,"
+           r" legend style={at={(0.5,1.04)}, anchor=south, /tikz/every even column/.append style={column sep=3pt}}]"]
+    for _, style, name in CASES:
+        out.append(rf"\addplot[{style}, line width=0.9pt, no marks] coordinates {{(1,1)}}; \addlegendentry{{\{name}}}")
+    out.append(r"\addplot[mRef, saa line] coordinates {(1,1)}; \addlegendentry{\nmSAA} \addplot[mRef, tpm line] coordinates {(1,1)}; \addlegendentry{\nmTPM}")
+    out += scaling_series(rows, "constraints") + [r"\end{axis}", r"\end{tikzpicture}"]
+    return HEADER.format(src="paper/assets/data/scaling.csv") + "\n".join(out) + "\n"
 
 
 def fig_error(rows):
     """Mean absolute error of the learned shortfall probability against the reference, per system, against K."""
     out = [r"\begin{tikzpicture}",
            r"\begin{axis}[paperaxis, height=0.55\columnwidth, xmode=log, xmin=8, xmax=1300, ymin=0, ymax=0.08, xlabel={Training scenarios $K$},"
-           r" ylabel={Mean absolute error}, xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1\,000},"
+           r" ylabel={Mean absolute error}, xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1{,}000},"
            r" scaled y ticks=false, yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},"
            r" legend columns=3, legend style={at={(0.5,1.04)}, anchor=south, /tikz/every even column/.append style={column sep=3pt}}]"]
     for system, style, name in SYSTEMS:
@@ -92,12 +108,18 @@ VERDICTS = [("optimal", "vOpt", "Feasible, optimal cost"), ("near_optimal", "vNe
 ROW_LABEL = {"A": r"\nmGEP", "G": r"\nmGarver", "R": r"\nmRTS"}
 
 
-def fig_feasible(rows, margin_systems):
+VERDICTS4 = [("feasible", "vOpt", "Feasible plan"), ("undetermined", "vUnd", "Undetermined plan"), ("infeasible", "vInf", "Infeasible plan"),
+             ("no_plan", "vNone", "No plan")]
+
+
+def fig_feasible(rows, margin_systems, four=False):
     """Verdicts of the returned plans against the reference, pooled over K: one row per test system, one column per eps,
     one stacked bar per method. RTS-24 at eps 0.01 has no feasible plan, so no plan returned is the correct outcome there."""
+    verdicts, fmt = (VERDICTS4, ".8f") if four else (VERDICTS, ".3f")  # four: feasible, undetermined, infeasible, no plan
+    sep, height = ("8pt", "0.075") if four else ("10pt", "0.12")
     out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
-           r"\begin{groupplot}[group style={group size=3 by 3, horizontal sep=6pt, vertical sep=10pt,"
-           r" xticklabels at=edge bottom, yticklabels at=edge left}, paperaxis, scale only axis, width=(\textwidth-2cm-12pt)/3, height=0.12\textwidth,"
+           rf"\begin{{groupplot}}[group style={{group size=3 by 3, horizontal sep=6pt, vertical sep={sep},"
+           rf" xticklabels at=edge bottom, yticklabels at=edge left}}, paperaxis, scale only axis, width=(\textwidth-2cm-12pt)/3, height={height}\textwidth,"
            r" ybar stacked, /pgf/bar width=16pt, xmin=0.4, xmax=4.6, ymin=0, ymax=1, xtick={1,2,3,4}, grid=none, ymajorgrids,"
            r" xticklabels={\nmTPM,\nmTPMv,\nmSAA,\nmSAAv}, xticklabel style={align=center, font=\scriptsize, text height=1.7ex, text depth=0.3ex},"
            r" ytick={0,0.25,0.5,0.75,1}, yticklabels={0,,0.5,,1}, title style={font=\footnotesize, yshift=-4pt}, ylabel style={align=center, font=\scriptsize}]"]
@@ -107,19 +129,19 @@ def fig_feasible(rows, margin_systems):
             if j == 0:
                 opts.append(rf"ylabel={{{ROW_LABEL[system]}}}")
             if i == 0 and j == 0:
-                opts.append(r"legend columns=6, legend style={/tikz/every even column/.append style={column sep=6pt}}")
+                opts.append(r"legend columns=%d, legend style={/tikz/every even column/.append style={column sep=6pt}}" % len(verdicts))
             out.append(rf"\nextgroupplot[{', '.join(opts)}]")
             by_method = {r["method"]: r for r in rows if r["system"] == system and r["eps"] == eps}
             for r in by_method.values():
                 r["overpaid"] = num(r["feasible"]) - num(r["optimal"]) - num(r["near_optimal"])
             if system == "R" and eps == "0.01":
                 out.append(r"\node[anchor=north east, font=\footnotesize] at (rel axis cs:0.99,0.97) {$\dagger$};")
-            for col, colour, _ in VERDICTS:
-                coords = " ".join(f"({x},{num(by_method[m][col]):.3f})" for x, (m, _, _) in enumerate(METHODS, 1)
+            for col, colour, _ in verdicts:
+                coords = " ".join(f"({x},{num(by_method[m][col]):{fmt}})" for x, (m, _, _) in enumerate(METHODS, 1)
                                   if m in by_method and (m != "tpm-m" or system in margin_systems))
                 out.append(rf"\addplot[fill={colour}, draw=black!60, line width=0.3pt] coordinates {{{coords}}};")
     # legend as a tabular centred under the panels, and the bounding box trimmed to it
-    legend = " &\n".join(rf"    \textcolor{{{colour}}}{{\rule{{1.5mm}}{{1.5mm}}}} {label}" for _, colour, label in VERDICTS)
+    legend = " &\n".join(rf"    \textcolor{{{colour}}}{{\rule{{1.5mm}}{{1.5mm}}}} {label}" for _, colour, label in verdicts)
     out += [r"\end{groupplot}",
             r"\node[rotate=90, anchor=south, font=\footnotesize] at ([xshift=-1.15cm]$(group c1r1.north west)!0.5!(group c1r3.south west)$) {Share of trials};",
             r"\coordinate (panelCenter) at",
@@ -130,7 +152,7 @@ def fig_feasible(rows, margin_systems):
             r"    at ([yshift=-3pt]legendPosition)",
             r"    {%",
             r"    \scriptsize\setlength{\tabcolsep}{2pt}%",
-            r"    \begin{tabular}{@{}llllll@{}}",
+            r"    \begin{tabular}{@{}%s@{}}" % ("l" * len(verdicts)),
             legend,
             r"    \end{tabular}%",
             r"};",
@@ -156,12 +178,12 @@ def fig_garver_frontier(plans):
         return " ".join(f"({c:g},{p:.5f})" for c, p in pts + [(270, pts[-1][1])])
 
     out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
-           r"\begin{axis}[paperaxis, name=garverCost, scale only axis, width=\columnwidth-1.2cm, height=0.5\columnwidth, ymode=log,"
+           r"\begin{axis}[paperaxis, name=garverCost, scale only axis, width=\columnwidth-1.2cm, height=0.36\columnwidth, ymode=log,"
            r" xmin=-5, xmax=270, ymin=5e-4, ymax=1, xlabel={Investment cost (US\$)},",
            r"scaled x ticks=false,",
-           r"ylabel={Estimated nonadequacy probability (\%)},",
+           r"ylabel={Estimated inadequacy probability (\%)},",
            r"ytick={0.001,0.01,0.1,1}, yticklabels={0.1,1,10,100}, unbounded coords=jump,"
-           r" xlabel style={name=garverCostXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.12)}, anchor=north},"
+           r" xlabel style={name=garverCostXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.16)}, anchor=north},"
            r" ylabel style={at={(axis description cs:-0.09,0.5)}, anchor=south},"
            r" legend columns=2, legend style={at={(0.5,1.03)}, anchor=south, /tikz/every even column/.append style={column sep=6pt}}]"]
     for eps in (0.01, 0.05, 0.10):
@@ -199,13 +221,13 @@ def fig_garver_ac(plans, pooled):
     assert all(lo <= e < hi for e in differ), "the DC and AC optima differ on more than one window of eps"
     shade = rf"\fill[gray!18] (axis cs:{lo:.4f},\pgfkeysvalueof{{/pgfplots/ymin}}) rectangle (axis cs:{hi:.4f},\pgfkeysvalueof{{/pgfplots/ymax}});"
     out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
-           r"\begin{axis}[paperaxis, name=garverFeas, scale only axis, width=\columnwidth-1.2cm, xmin=0.005, xmax=0.105,"
+           r"\begin{axis}[paperaxis, name=garverFeas, scale only axis, width=\columnwidth-3.34cm, xmin=0.005, xmax=0.105,"
            r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={1,2,3,4,5,6,7,8,9,10},"
-           r" height=0.5\columnwidth, ymin=-0.04, ymax=1.04, xlabel={Allowed nonadequacy probability $\varepsilon$ (\%)},"
+           r" height=0.35\columnwidth, ymin=-0.04, ymax=1.04, xlabel={Allowed inadequacy probability $\varepsilon$ (\%)},"
            r" ylabel={AC-feasible trials (\%)}, ytick={0,0.25,0.5,0.75,1}, yticklabels={0,25,50,75,100},"
-           r" xlabel style={name=garverFeasXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.12)}, anchor=north},"
+           r" xlabel style={name=garverFeasXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.16)}, anchor=north},"
            r" ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south},"
-           r" legend columns=-1, legend style={at={(0.5,1.03)}, anchor=south, font=\scriptsize, /tikz/every even column/.append style={column sep=3pt}}]",
+           r" legend columns=1, legend cell align=left, legend style={at={(1.03,1)}, anchor=north west, name=garverFeasLegend}]",
            shade]
     for method, style, label in (("tpm-ac", "tpm", r"\nmTPMac"), ("tpm-dc", "tpmdc", r"\nmTPMdc"), ("saa-dc", "saa", r"\nmSAAdc"),
                                  ("tpm-ac-m", "tpmmargin", r"\nmTPMacv"), ("tpm-dc-m", "tpmdc, mark=square", r"\nmTPMdcv"), ("saa-c-dc", "saacons", r"\nmSAAdcv")):
@@ -218,7 +240,7 @@ def fig_garver_ac(plans, pooled):
             r"\pgfresetboundingbox",
             r"\path[use as bounding box]",
             r"    ([xshift=-1cm]garverFeas.south west |- garverFeasBottom)",
-            r"    rectangle ([xshift=0.2cm,yshift=0.6cm]garverFeas.north east);",
+            r"    rectangle ([yshift=0.1cm]garverFeasLegend.east |- garverFeas.north);",
             r"\end{tikzpicture}%", ""]
     return HEADER.format(src="paper/assets/data/garver_ac_plans.csv and garver_ac_pooled.csv") + "\n".join(out) + "\n"
 
@@ -277,7 +299,7 @@ def fig_gep_grid(rows):
            r" colormap={risk}{color=(riskLight) color=(riskMid) color=(riskDark)},"
            rf" point meta min=-3, point meta max={math.log10(top):.4f},"
            rf" colorbar, colorbar style={{width=2.2mm, ytick={{-3,-2,-1,{math.log10(top):.4f}}}, yticklabels={{$\le 10^{{-3}}$,$10^{{-2}}$,$10^{{-1}}$,$\ge {top}$}},"
-           r" yticklabel style={font=\scriptsize}, ylabel={Nonadequacy probability}, ylabel style={font=\footnotesize, yshift=10pt}}]",
+           r" yticklabel style={font=\scriptsize}, ylabel={Inadequacy probability}, ylabel style={font=\footnotesize, yshift=10pt}}]",
            rf"\addplot[matrix plot*, mesh/cols={n_x}, point meta=explicit, shader=flat corner, forget plot] coordinates {{{cells}}};"]
     for eps in EPS_GRID:
         ok = {k: p[k] <= eps for k in p}
@@ -354,6 +376,44 @@ def tab_decisions(pooled, margin_systems):
     return HEADER.format(src="paper/assets/data/decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
+def tab_combined(summary, pooled):
+    """Trials with a feasible plan per K, method and eps for the three DC systems, with pooled counts, rates and median
+    extra cost (layout by Mohannad, 10 Nov)."""
+    sizes = sorted({int(r["K"]) for r in summary if MIN_K <= int(r["K"]) <= MAX_K})
+    heads = " & ".join(r"\%s" % m for _, _, m in METHODS)
+    titles = {"A": r"Solar--storage \nmGEP", "G": r"\nmGarver{} (DC)", "R": r"\nmRTS{} (DC)"}
+    lines = [r"\begin{table*}[!t]", r"    \centering",
+             r"    \caption{Trial Outcomes by Training Sample Size and Inadequacy Limit, with Pooled Rates and Median Extra Investment Costs}",
+             r"    \label{tab:combined_main_results}", r"    \footnotesize", r"    \setlength{\tabcolsep}{2.5pt}", r"    \renewcommand{\arraystretch}{0.95}",
+             r"    \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l*{12}{c}@{}}", r"    \toprule",
+             r"    & \multicolumn{4}{c}{$\varepsilon=0.01$} & \multicolumn{4}{c}{$\varepsilon=0.05$} & \multicolumn{4}{c}{$\varepsilon=0.10$}\\",
+             r"    \cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-13}", rf"    $K$ & {heads} & {heads} & {heads}\\", r"    \midrule"]
+    for n, (system, _, _) in enumerate(SYSTEMS):
+        lines += [rf"    \multicolumn{{13}}{{@{{}}l}}{{\textbf{{{titles[system]}}}}}\\", r"    \addlinespace[1pt]"]
+        totals = {}
+        for k in sizes:
+            cells = []
+            for eps in EPS:
+                for method, _, _ in METHODS:
+                    r = next(r for r in summary if r["system"] == system and r["method"] == method and r["eps"] == eps and int(r["K"]) == k)
+                    trials, hit = int(r["n"]), round(num(r["feasible"]) * int(r["n"]))
+                    a, b = totals.get((eps, method), (0, 0))
+                    totals[eps, method] = (a + hit, b + trials)
+                    cells.append(f"{hit}/{trials}")
+            lines.append("    " + (str(k) if k < 1000 else r"$1{,}000$") + " & " + " & ".join(cells) + r"\\")
+        keys = [(e, m) for e in EPS for m, _, _ in METHODS]
+        extra = [next(r for r in pooled if r["system"] == system and r["method"] == m and r["eps"] == e)["premium_feasible"] for e, m in keys]
+        lines += [r"    \addlinespace[2pt]",
+                  "    Pooled count & " + " & ".join(f"{totals[k][0]}/{totals[k][1]}" for k in keys) + r"\\",
+                  "    Pooled rate & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" for k in keys) + r"\\",
+                  "    Median extra cost & " + " & ".join(pct(v) + (r"\%" if pct(v) != "--" else "") for v in extra) + r"\\"]
+        lines.append(r"    \midrule" if n < len(SYSTEMS) - 1 else r"    \bottomrule")
+    lines += [r"    \end{tabular*}", r"    \par\vspace{4pt}", r"    \noindent\parbox{\textwidth}{\scriptsize\raggedright",
+              r"    Fractions give trials returning a feasible plan / all trials. Pooled counts sum the seven training sizes; pooled rates are the corresponding percentages, using each method's available trials and therefore different weights for $K$ across methods. Median extra cost is the percentage above the cheapest reference-feasible plan, calculated across all feasible trial outcomes; a dash means it is undefined. At $\varepsilon=0.01$, no RTS--24 candidate is reference-feasible, so all feasible-plan counts and rates are zero and extra cost is undefined.}",
+              r"\end{table*}"]
+    return HEADER.format(src="paper/assets/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
+
+
 def tab_encoding(rows):
     """Garver's encoding study: error against the native model, error near eps, MILP size and solve time per encoding."""
     names = {"max": "Max only", "pwl3": "PWL3", "pwl5": "PWL5", "pwl9": "PWL9", "pwl17": "PWL17"}
@@ -361,7 +421,7 @@ def tab_encoding(rows):
              r" & Mean abs. & Rel.\ error & & & Solve\\", r"Encoding & error & near $\varepsilon$ & Constraints & Binaries & (s)\\", r"\midrule"]
     for enc, label in names.items():
         r = next(r for r in rows if r["system"] == "G" and r["encoding"] == enc)
-        lines.append(rf"{label} & {num(r['abs_error']):.3f} & {100 * num(r['rel_error_near_eps']):.1f}\% & {num(r['constraints']):,.0f} & {num(r['binaries']):,.0f} & {num(r['solve_median_s']):.1f}\\".replace(",", r"\,"))
+        lines.append(rf"{label} & {num(r['abs_error']):.3f} & {100 * num(r['rel_error_near_eps']):.1f}\% & {num(r['constraints']):,.0f} & {num(r['binaries']):,.0f} & {num(r['solve_median_s']):.1f}\\".replace(",", r"{,}"))
     lines += [r"\bottomrule", r"\end{tabular}"]
     return HEADER.format(src="paper/assets/data/encoding.csv") + "\n".join(lines) + "\n"
 
@@ -430,7 +490,7 @@ def tab_effort(rows):
 
     def t(system, k):
         s = get(system, k, "saa_s")
-        return f"{s:,.0f}".replace(",", r"\,") + (r"$^\ast$" if get(system, k, "saa_at_limit") >= 0.5 else "")
+        return f"{s:,.0f}".replace(",", r"{,}") + (r"$^\ast$" if get(system, k, "saa_at_limit") >= 0.5 else "")
 
     lines = [r"\begin{tabular}{@{}lrrrrrr@{}}", r"\toprule",
              r" & Sim. & \multicolumn{2}{c}{TPM, $K=10^3$} & \multicolumn{3}{c}{SAA (s), $K=$}\\",
@@ -447,15 +507,17 @@ if __name__ == "__main__":
     D = "paper/assets/data/"
     scaling = read(D + "scaling.csv")
     open("paper/assets/fig_scaling.tex", "w").write(fig_scaling(scaling))
-    open("paper/assets/fig_scaling_constraints.tex", "w").write(fig_scaling(scaling, ("constraints",)))
+    open("paper/assets/fig_scaling_constraints.tex", "w").write(fig_scaling_constraints(scaling))
     pooled = read(D + "decision_pooled.csv")
     margin = {r["system"] for r in pooled if r["method"] == "tpm-m"}
     open("paper/assets/fig_error.tex", "w").write(fig_error(read(D + "model_error.csv")))
     open("paper/assets/fig_feasible.tex", "w").write(fig_feasible(pooled, margin))
+    open("paper/assets/fig_outcomes_four_categories.tex", "w").write(fig_feasible(pooled, margin, four=True))
     open("paper/assets/fig_garver_frontier.tex", "w").write(fig_garver_frontier(read(D + "garver_ac_plans.csv")))
     open("paper/assets/fig_garver_ac.tex", "w").write(fig_garver_ac(read(D + "garver_ac_plans.csv"), read(D + "garver_ac_pooled.csv")))
     open("paper/assets/tab_decisions.tex", "w").write(tab_decisions(pooled, margin))
     by_k = read(D + "decision_summary.csv")
+    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled))
     open("paper/assets/tab_gep_by_k.tex", "w").write(tab_by_k(by_k, "A", "feasible"))
     open("paper/assets/tab_garver_dc_by_k.tex", "w").write(tab_by_k(by_k, "G", "feasible"))
     open("paper/assets/tab_rts24_dc_by_k.tex", "w").write(tab_by_k(by_k, "R", "no_plan"))
