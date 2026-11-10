@@ -21,12 +21,12 @@ Draft:
 > tested $\varepsilon$), so its decisions are conservative. Nine curve points reduce the error to 0.004 (2.1\% near
 > $\varepsilon$) and 17 points to 0.001 (0.5\%). Additional curve points add continuous variables (from 2,210 with
 > three points to 4,679 with 17) but leave the constraints (9,831) and binaries (269) unchanged, and the median solve
-> time grows from [5.8] to [14.6]\,s. With nine points the mean absolute error is also 0.004 for solar--storage and
+> time grows from 3.3 to 7.7\,s. With nine points the mean absolute error is also 0.004 for solar--storage and
 > RTS--24. Because the verification of \autoref{sc:cc_encoding} checks every incumbent against native inference, the
 > encoding error affects the solve time but not the returned plan: in all 10,920 solves of the three systems, the MILP
 > matched the optimal cost of enumerating the fitted model.
 
-Numbers in [ ] are srv-01 times; replace them with the EPYC sweep. The cross-reference to the verification section
+Times are from the protocol hardware (cn-20, AMD EPYC 7742; 10 Nov). The cross-reference to the verification section
 needs checking against the current label (`sc:cc_encoding` is the merged III-C).
 
 Source: `paper/assets/data/encoding.csv` (errors: K 10-1,000, 30 fits each; sizes and times: 30 solves at K = 1,000,
@@ -38,7 +38,7 @@ What each method pays, per decision at K training scenarios (rates: one core unl
 
 | Stage | Solar-storage | Garver | RTS-24 | Shared across |
 |---|---|---|---|---|
-| DC labels, per scenario under all plans | [one-core run] | [one-core run] | 26.5 s | every fit and eps that uses the scenario |
+| DC labels, per scenario under all plans | [one-core run] | 4.85 s | 26.5 s | every fit and eps that uses the scenario |
 | AC labels, per scenario under all plans | - | 1,690 s (PYPOWER) | 5,536 s (Ipopt) | as above |
 | Validation pool for checkpoint selection | 1,000 scen. | 6,938 scen. | 2,000 scen. | every fit |
 | Fit, K = 1,000 (one GPU) | 21 s | 51 s | 463 s | every eps |
@@ -58,7 +58,7 @@ Notes:
 
 Proposed paper text (Section IV, after Table VII):
 
-> Labels dominate the TPM's cost and are paid once: a scenario costs [x], [y] and 26.5\,s of DC simulation under
+> Labels dominate the TPM's cost and are paid once: a scenario costs [x], 4.85 and 26.5\,s of DC simulation under
 > all plans in the three systems, and 1,690\,s (Garver) and 5,536\,s (RTS--24) under AC, on one core, and every fit
 > and every $\varepsilon$ reuses it. Fitting takes 21--463\,s per model and the MILP 7--27\,s per decision at
 > $K=1{,}000$, including model construction. SAA needs no labels, but each decision is a new optimization whose time

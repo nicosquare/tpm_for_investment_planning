@@ -168,7 +168,7 @@ def encoding():
     K = 1,000, 10 fits, three eps), the one system the study covers; PWL9 of the other two from their protocol solves."""
     enc = ["max", "pwl3", "pwl5", "pwl9", "pwl17"]
     sweep = pd.DataFrame([dict(enc=Path(f).stem.split("-eps")[0], s=r["solve_seconds"], status=r["status"], **r["size"])
-                          for f in glob.glob("data/experiments/encoding/case_b-protocol/days-1000/trial-*/*.json") for r in [json.load(open(f))]])
+                          for f in glob.glob("data/experiments/encoding/case_b-protocol-epyc/days-1000/trial-*/*.json") for r in [json.load(open(f))]])
     assert sweep.groupby("enc").size().eq(30).all() and set(sweep.enc) == set(enc) and (sweep.status != 9).all()
     sweep = sweep.groupby("enc").median(numeric_only=True)
     rows = []
