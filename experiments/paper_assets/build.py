@@ -89,7 +89,7 @@ def fig_error(rows):
 VERDICTS = [("optimal", "vOpt", "Feasible, optimal cost"), ("near_optimal", "vNear", "Feasible, up to 5\\% above optimal cost"),
             ("overpaid", "vOver", "Feasible, more than 5\\% above optimal cost"), ("undetermined", "vUnd", "Undetermined"), ("infeasible", "vInf", "Infeasible"),
             ("no_plan", "vNone", "No plan")]
-ROW_LABEL = {"A": r"Solar--storage", "G": r"Garver", "R": r"RTS--24"}
+ROW_LABEL = {"A": r"\nmGEP", "G": r"\nmGarver", "R": r"\nmRTS"}
 
 
 def fig_feasible(rows, margin_systems):
@@ -418,7 +418,7 @@ def tab_by_k(rows, system, first_column):
     return HEADER.format(src="paper/assets/data/decision_summary.csv") + "\n".join(lines) + "\n"
 
 
-SHORT = {"A": "Solar--storage", "G": "Garver", "R": "RTS--24"}
+SHORT = {"A": r"\nmGEP", "G": r"\nmGarver", "R": r"\nmRTS"}
 DC_SIM = json.load(open("data/experiments/dc_simulation_timing.json"))  # experiments/time_dc_simulation.py, one core
 SIM_S = {"A": DC_SIM["solar_storage"]["seconds_per_scenario"], "G": DC_SIM["garver"]["seconds_per_scenario"],  # s per scenario, all plans
          "R": json.load(open("data/case_b/rts24-864/simulation_timing.json"))["seconds_per_scenario"]}  # experiments/rts24/time_simulation.py
