@@ -419,8 +419,9 @@ def tab_by_k(rows, system, first_column):
 
 
 SHORT = {"A": "Solar--storage", "G": "Garver", "R": "RTS--24"}
-SIM_S = {"A": 225 * 0.74e-3, "G": 0.96,  # s per training scenario, all plans (notebooks/approximation_and_effort.ipynb, 10 cores)
-         "R": json.load(open("data/case_b/rts24-864/simulation_timing.json"))["seconds_per_scenario"]}  # experiments/rts24/time_simulation.py, one core
+DC_SIM = json.load(open("data/experiments/dc_simulation_timing.json"))  # experiments/time_dc_simulation.py, one core
+SIM_S = {"A": DC_SIM["solar_storage"]["seconds_per_scenario"], "G": DC_SIM["garver"]["seconds_per_scenario"],  # s per scenario, all plans
+         "R": json.load(open("data/case_b/rts24-864/simulation_timing.json"))["seconds_per_scenario"]}  # experiments/rts24/time_simulation.py
 
 
 def tab_effort(rows):
