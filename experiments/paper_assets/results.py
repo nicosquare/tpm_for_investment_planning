@@ -19,8 +19,9 @@ import pandas as pd
 from tpm_for_investment_planning.case_a.evaluate import wilson
 
 OUT = Path("paper/assets/data")
-EPS, GRID = (0.01, 0.05, 0.10), (50, 100, 200, 500, 1000)
+EPS, GRID = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)  # the global protocol's K (notes/experiments.md 0.0)
 A, G, R = Path("data/fits/sweep-6h-k128-pool10k"), Path("data/case_b"), Path("data/case_b/rts24-864")
+TO_PAPER = {"safe": "feasible", "unsafe": "infeasible", "indistinguishable": "undetermined", "indist.": "undetermined"}
 GARVER = ["4-6", "2-6", "3-5", "2-5", "5-6"]
 RTS = ["4-9", "6-10", "7-8", "9-12", "10-11", "14-16", "16-17", "17-18"]
 
@@ -63,6 +64,14 @@ def key_of(system, plan):
     return str(int(float(s)))
 
 
+def check_trials(d):
+    """The protocol's trial counts per method, K and eps: TPM 30; SAA and conservative SAA 30 up to K = 100, 5 from 200."""
+    n = d.groupby(["method", "K", "eps"]).trial.nunique() if "system" not in d else d.groupby(["system", "method", "K", "eps"]).trial.nunique()
+    for key, count in n.items():
+        method, k = (key[-3], key[-2])
+        assert count == (30 if method.startswith("tpm") or k <= 100 else 5), (key, count)
+
+
 def decisions():
     rows = []
 
@@ -87,6 +96,8 @@ def decisions():
     if Path("data/margin/rts24-864.csv").exists():
         add("R", "tpm-m", pd.read_csv("data/margin/rts24-864.csv"), "plan")
     d = pd.DataFrame(rows)
+    d = d[d.K.isin(GRID) & (d.method.str.startswith("tpm") | (d.K <= 100) | (d.trial < 5))]  # Case A's older SAA trials 5-29 at K >= 200 are outside the protocol
+    check_trials(d)
     out = []
     for system, g in d.groupby("system"):
         ref = reference(system)
@@ -115,7 +126,7 @@ def summarize(d, by=("system", "method", "eps", "K")):
     return s.reset_index()
 
 
-def paired(d, pairs=(("tpm", "saa"), ("tpm-m", "saa-c"))):
+def paired(d, pairs=(("tpm", "saa"), ("tpm-m", "saa-c")), name="paired"):
     """Exact McNemar test on the trials both methods ran (same training scenarios), no plan counted as not feasible."""
     from scipy.stats import binomtest
     rows = []
@@ -129,7 +140,7 @@ def paired(d, pairs=(("tpm", "saa"), ("tpm-m", "saa-c"))):
             rows.append(dict(system=system, eps=eps, a=a, b=b, trials=len(p), only_a=only_a, only_b=only_b,
                              p_value=binomtest(only_a, only_a + only_b).pvalue if only_a + only_b else 1.0))
     out = pd.DataFrame(rows)
-    out.to_csv(OUT / "paired.csv", index=False)
+    out.to_csv(OUT / f"{name}.csv", index=False)
     return out
 
 
@@ -152,52 +163,87 @@ def model_error():
 
 
 def encoding():
-    """Encoding study (notebooks/approximation_and_effort.ipynb, sections 1 and 4): solar-storage and Garver fits."""
+    """Encoding error of every encoding on every system (K in GRID, 30 fits each; RTS-24 from encoding.risk_table("rts24",
+    ...), no solver). Size and solve time: Garver's encoding sweep under the protocol (experiments/garver/encoding_protocol.py,
+    K = 1,000, 10 fits, three eps), the one system the study covers; PWL9 of the other two from their protocol solves."""
     enc = ["max", "pwl3", "pwl5", "pwl9", "pwl17"]
+    sweep = pd.DataFrame([dict(enc=Path(f).stem.split("-eps")[0], s=r["solve_seconds"], status=r["status"], **r["size"])
+                          for f in glob.glob("data/experiments/encoding/case_b-protocol/days-1000/trial-*/*.json") for r in [json.load(open(f))]])
+    assert sweep.groupby("enc").size().eq(30).all() and set(sweep.enc) == set(enc) and (sweep.status != 9).all()
+    sweep = sweep.groupby("enc").median(numeric_only=True)
     rows = []
-    for system, name, folder in (("A", "case_a", "case_a"), ("G", "case_b", "case_b")):
+    for system, name, root in (("A", "case_a", A), ("G", "case_b", G / "campaign"), ("R", "rts24", R / "campaign-w10")):
         t = pd.read_csv(f"data/experiments/encoding/{name}_risks.csv")
-        milps = []
-        for path in glob.glob(f"data/experiments/encoding/{folder}/days-*/trial-*/*.json"):
-            r = json.load(open(path))
-            milps.append(dict(enc=r["encoding"] + (str(r["points"]) if r["encoding"] == "pwl" else ""), s=r["solve_seconds"],
-                              binaries=r["size"]["binaries"], constraints=r["size"]["constraints"], variables=r["size"]["variables"]))
-        milps = pd.DataFrame(milps).groupby("enc").median()
+        t = t[t.days.isin(GRID)]
+        assert t.groupby("days").trial.nunique().eq(30).all() and t.days.nunique() == len(GRID)
+        pwl9 = [json.load(open(f)) for trial in range(10) for f in glob.glob(str(root / f"days-1000/trial-{trial}/milp-eps*.json"))]
+        assert len(pwl9) == 30
+        near = t[(t.exact >= 0.005) & (t.exact <= 0.2)]  # around the three levels of eps
         for e in enc:
-            near = t[(t.exact >= 0.005) & (t.exact <= 0.2)]  # around the three levels of eps
-            rows.append(dict(system=system, encoding=e, abs_error=(t[e] - t.exact).abs().mean(),
-                             rel_error_near_eps=((near[e] - near.exact).abs() / near.exact).mean(),
-                             log_ratio=float(np.log(t[e] / t.exact).mean()), evaluations=len(t),
-                             variables=milps.loc[e, "variables"], binaries=milps.loc[e, "binaries"],
-                             constraints=milps.loc[e, "constraints"], solve_median_s=milps.loc[e, "s"]))
+            if system == "G":
+                size = {c: sweep.loc[e, c] for c in ("variables", "binaries", "constraints")} | {"solve_median_s": sweep.loc[e, "s"]}
+            elif e == "pwl9":
+                size = {c: np.median([r["size"][c] for r in pwl9]) for c in ("variables", "binaries", "constraints")} | {"solve_median_s": np.median([r["solve_seconds"] for r in pwl9])}
+            else:
+                size = dict(variables=np.nan, binaries=np.nan, constraints=np.nan, solve_median_s=np.nan)
+            rows.append(dict(system=system, encoding=e, abs_error=(t[e] - t.exact).abs().mean(), rel_error_near_eps=((near[e] - near.exact).abs() / near.exact).mean(),
+                             log_ratio=float(np.log(t[e] / t.exact).mean()), evaluations=len(t), **size))
     out = pd.DataFrame(rows)
     out.to_csv(OUT / "encoding.csv", index=False)
     return out
 
 
+def ac_decisions(scores, margin_ac, margin_dc):
+    """The six AC methods: the campaign's score file and the two margins' (experiments/margin/margin.py score-ac), which
+    carry the verdicts on the AC reference; the margin's validation stays on the files' own terms."""
+    frames = [scores, pd.read_csv(margin_ac, dtype={"plan": str}).assign(method="tpm-ac-m"), pd.read_csv(margin_dc, dtype={"plan": str}).assign(method="tpm-dc-m")]
+    s = pd.concat(frames, ignore_index=True)
+    s = s[s.days.isin(GRID)]
+    s["verdict"] = s.verdict.fillna("no plan").replace(TO_PAPER)
+    s["premium"] = s.cost_gap
+    check_trials(s.rename(columns={"days": "K"}))
+    assert set(s.verdict) <= {"feasible", "infeasible", "undetermined", "no plan"}
+    return s
+
+
+def check_ac(s, plans, optimum):
+    """Every verdict and premium in the score files must follow from the reference intervals (plans: lo, hi, cost by key)."""
+    j = s.join(plans[["lo", "hi", "cost"]].rename(columns={"lo": "ref_lo", "hi": "ref_hi", "cost": "plan_cost"}), on="plan")
+    assert not (j.plan.notna() & j.ref_lo.isna()).any()
+    assert ([("no plan" if pd.isna(a) else verdict(a, b, e)) for a, b, e in zip(j.ref_lo, j.ref_hi, j.eps)] == j.verdict).all()
+    kept = j.plan.notna() & j.eps.map(optimum).notna()
+    assert np.allclose(j.plan_cost[kept] / j.eps[kept].map(optimum) - 1, j.premium[kept])
+
+
 def garver_ac():
-    """Garver under AC: per-plan AC rates (frontier) and the three-way AC verdicts of TPM-AC, TPM-DC and SAA-DC."""
+    """Garver under AC: per-plan AC rates (frontier) and the three-way AC verdicts of the six methods."""
     days = pd.concat(pd.read_csv(f, dtype={"plan": str}) for f in glob.glob(str(G / "ac/plans/*.csv")))
-    plans = days.groupby("plan").agg(n=("date", "size"), k=("ac_ratio", lambda x: int((x > 0.01).sum())))
+    days["failure"] = (days.ac_ratio > 0.01) | (days.unresolved_hours > 0)
+    plans = days.groupby("plan").agg(n=("date", "size"), k=("failure", "sum"))
     plans["ac_p"] = plans.k / plans.n
     plans["ac_lo"], plans["ac_hi"] = zip(*[wilson(int(k), int(n)) for k, n in zip(plans.k, plans.n)])
     ref = reference("G")
     plans = plans.join(ref.rename(columns={"p": "dc_p", "lo": "dc_lo", "hi": "dc_hi"}))
     plans.reset_index().to_csv(OUT / "garver_ac_plans.csv", index=False)
-    s = pd.read_csv(G / "ac/eps_sweep_scores.csv", dtype={"plan": str})
-    s = s.join(plans[["ac_lo", "ac_hi"]], on="plan")
-    s["verdict"] = [("no plan" if pd.isna(p) else verdict(lo, hi, e)) for p, lo, hi, e in zip(s.plan, s.ac_lo, s.ac_hi, s.eps)]
+    s = pd.read_csv(G / "ac/eps_sweep_scores.csv", dtype={"plan": str}).rename(columns={"ac_cost_gap": "cost_gap"})
+    s = ac_decisions(s, "data/margin/b-ac.csv", "data/margin/b-dc-ac.csv")
     opt = {e: plans[plans.ac_hi <= e].cost.min() for e in sorted(s.eps.unique())}
-    s["premium"] = s.cost / s.eps.map(opt) - 1
+    s["plan"] = [key_of("G", k) if isinstance(k, str) else None for k in s.plan]
+    check_ac(s, plans.rename(columns={"ac_lo": "lo", "ac_hi": "hi"})[["lo", "hi", "cost"]], opt)
     s.to_csv(OUT / "garver_ac_decisions.csv", index=False)
     pd.Series(opt, name="ac_optimum").rename_axis("eps").to_csv(OUT / "garver_ac_optima.csv")
     return s
 
 
 def rts_ac():
-    s = pd.read_csv(R / "ac/scores.csv")
-    s["verdict"] = s.verdict.fillna("no plan").replace({"safe": "feasible", "unsafe": "infeasible", "indistinguishable": "undetermined"})
-    s["premium"] = s.cost_gap
+    s = ac_decisions(pd.read_csv(R / "ac/scores.csv"), "data/margin/rts24-ac.csv", "data/margin/rts24-864-dc-ac.csv")
+    s["plan"] = [key_of("R", k) if not pd.isna(k) else None for k in s.plan]
+    t = pd.concat(pd.read_csv(f) for f in glob.glob(str(R / "ac/truth/shard-*.csv"))).drop_duplicates(["position", "config_index"])
+    t["failure"] = (t.ac_ratio > 0.01) | (t.unresolved_hours > 0)
+    per = t.groupby("config_index").failure.agg(["sum", "size"])
+    plans = pd.DataFrame([wilson(int(a), int(b)) for a, b in zip(per["sum"], per["size"])], columns=["lo", "hi"], index=per.index.astype(str))
+    plans["cost"] = pd.read_csv(R / "truth_summary.csv").assign(key=lambda r: r.config_index.astype(str)).set_index("key").cost
+    check_ac(s, plans, {e: plans[plans.hi <= e].cost.min() for e in EPS})
     s.to_csv(OUT / "rts_ac_decisions.csv", index=False)
     return s
 
@@ -210,7 +256,7 @@ def effort():
             fit = [json.load(open(f))["fit_seconds"] for f in glob.glob(str(tpm_dir / f"days-{k}/trial-*/fit.json"))]
             milp = [(lambda d: d["solve_seconds"] + d.get("compile_seconds", 0))(json.load(open(f)))
                     for f in glob.glob(str(tpm_dir / f"days-{k}/trial-*/milp-eps*.json"))]
-            saa = [json.load(open(f)) for f in glob.glob(str(saa_dir / f"days-{k}/trial-*/saa-eps*.json"))]
+            saa = [json.load(open(f)) for t in range(30 if k <= 100 else 5) for f in glob.glob(str(saa_dir / f"days-{k}/trial-{t}/saa-eps*.json"))]
             rows.append(dict(system=system, K=k, fit_s=np.median(fit), tpm_milp_s=np.median(milp), tpm_milp_max_s=max(milp),
                              saa_s=np.median([d.get("build_seconds", 0) + d["solve_seconds"] for d in saa]),
                              saa_at_limit=np.mean([d["status"] == 9 for d in saa]), saa_solves=len(saa), tpm_solves=len(milp)))
@@ -230,11 +276,12 @@ if __name__ == "__main__":
     print(model_error().round(4).to_string())
     print(encoding().round(4).to_string())
     print(paired(d).round(4).to_string())
-    for name, frame, ks in (("garver_ac", garver_ac().rename(columns={"days": "K"}), (50, 100, 200, 500)),
-                            ("rts_ac", rts_ac().rename(columns={"days": "K"}), GRID)):
+    for name, frame in (("garver_ac", garver_ac().rename(columns={"days": "K"})), ("rts_ac", rts_ac().rename(columns={"days": "K"}))):
         frame = frame.assign(system=name)
         summarize(frame).to_csv(OUT / f"{name}_summary.csv", index=False)
-        pooled = summarize(frame[frame.K.isin(ks)], by=("system", "method", "eps"))
+        pooled = summarize(frame[frame.K.isin(GRID)], by=("system", "method", "eps"))
         pooled.to_csv(OUT / f"{name}_pooled.csv", index=False)
         print(pooled.round(3).to_string())
+        pairs = (("tpm-ac", "tpm-dc"), ("tpm-ac", "saa-dc"), ("tpm-ac-m", "saa-c-dc"), ("tpm-ac-m", "tpm-dc-m"))
+        print(paired(frame[frame.eps.isin(EPS)], pairs, f"{name}_paired").round(4).to_string())
     print(effort().round(1).to_string())

@@ -27,6 +27,9 @@ for case, (tpm_dir, saa_dir) in CASES.items():
         by_k = defaultdict(list)
         for path in glob.glob(f"{folder}/days-*/trial-*/{name}-eps*.json"):
             k = int(re.search(r"days-(\d+)", path).group(1))
+            trial = int(re.search(r"trial-(\d+)", path).group(1))
+            if k > 1000 or (name == "saa" and k > 100 and trial >= 5):  # outside the global protocol
+                continue
             d = json.load(open(path))
             by_k[k].append((d["solve_seconds"], d["status"] == TIME_LIMIT, d["size"]["variables"], d["size"]["constraints"]))
         for k, v in sorted(by_k.items()):
