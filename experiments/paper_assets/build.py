@@ -28,7 +28,7 @@ def series(rows, case, method, column):
 MIN_K, MAX_K = 10, 1000  # every case is reported over the same range of training scenarios
 CASES = [("A", "caseA", "nmCaseA"), ("Garver", "caseG", "nmCaseG"), ("RTS-24", "caseR", "nmCaseR")]
 SYSTEMS = [("A", "caseA", "nmCaseA"), ("G", "caseG", "nmCaseG"), ("R", "caseR", "nmCaseR")]
-METHODS = [("tpm", "tpm", "nmTPM"), ("tpm-m", "tpmmargin", "nmTPMmargin"), ("saa", "saa", "nmSAA"), ("saa-c", "saacons", "nmSAAcons")]
+METHODS = [("tpm", "tpm", "nmTPM"), ("tpm-m", "tpmmargin", "nmTPMv"), ("saa", "saa", "nmSAA"), ("saa-c", "saacons", "nmSAAv")]
 EPS = ("0.01", "0.05", "0.1")
 
 
@@ -99,7 +99,7 @@ def fig_feasible(rows, margin_systems):
            r"\begin{groupplot}[group style={group size=3 by 3, horizontal sep=6pt, vertical sep=10pt,"
            r" xticklabels at=edge bottom, yticklabels at=edge left}, paperaxis, scale only axis, width=(\textwidth-2cm-12pt)/3, height=0.12\textwidth,"
            r" ybar stacked, /pgf/bar width=16pt, xmin=0.4, xmax=4.6, ymin=0, ymax=1, xtick={1,2,3,4}, grid=none, ymajorgrids,"
-           r" xticklabels={\nmTPM,TPM with\\margin,\nmSAA,Conservative\\SAA}, xticklabel style={align=center, font=\scriptsize},"
+           r" xticklabels={\nmTPM,\nmTPMv,\nmSAA,\nmSAAv}, xticklabel style={align=center, font=\scriptsize},"
            r" ytick={0,0.25,0.5,0.75,1}, yticklabels={0,,0.5,,1}, title style={font=\footnotesize, yshift=-4pt}, ylabel style={align=center, font=\scriptsize}]"]
     for i, (system, _, name) in enumerate(SYSTEMS):
         for j, eps in enumerate(EPS):
@@ -207,8 +207,8 @@ def fig_garver_ac(plans, pooled):
            r" ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south},"
            r" legend columns=3, legend style={at={(0.5,1.03)}, anchor=south, /tikz/every even column/.append style={column sep=4pt}}]",
            shade]
-    for method, style, label in (("tpm-ac", "tpm", "TPM--AC"), ("tpm-dc", "tpmdc", "TPM--DC"), ("saa-dc", "saa", "SAA--DC"),
-                                 ("tpm-ac-m", "tpmmargin", "TPM--AC, margin"), ("tpm-dc-m", "tpmdc, mark=square", "TPM--DC, margin"), ("saa-c-dc", "saacons", "Cons.\\ SAA--DC")):
+    for method, style, label in (("tpm-ac", "tpm", r"\nmTPMac"), ("tpm-dc", "tpmdc", r"\nmTPMdc"), ("saa-dc", "saa", r"\nmSAAdc"),
+                                 ("tpm-ac-m", "tpmmargin", r"\nmTPMacv"), ("tpm-dc-m", "tpmdc, mark=square", r"\nmTPMdcv"), ("saa-c-dc", "saacons", r"\nmSAAdcv")):
         pts = sorted((r for r in pooled if r["method"] == method), key=lambda r: num(r["eps"]))
         coords = " ".join(f"({num(r['eps']):g},{num(r['feasible']):.3f})" for r in pts)
         extra = "" if method in ("tpm-ac", "tpm-dc") else ", only marks"  # the sweep covers these two; the others run at three levels
@@ -367,7 +367,7 @@ def tab_encoding(rows):
 
 
 def tab_ac(garver, rts):
-    labels = {"tpm-ac": "TPM--AC", "tpm-ac-m": "TPM--AC, margin", "tpm-dc": "TPM--DC", "tpm-dc-m": "TPM--DC, margin", "saa-dc": "SAA--DC", "saa-c-dc": "Cons.\\ SAA--DC"}
+    labels = {"tpm-ac": r"\nmTPMac", "tpm-ac-m": r"\nmTPMacv", "tpm-dc": r"\nmTPMdc", "tpm-dc-m": r"\nmTPMdcv", "saa-dc": r"\nmSAAdc", "saa-c-dc": r"\nmSAAdcv"}
     methods = tuple(labels)
     lines = [r"\begin{tabular}{@{}llr" + "rrr" * 2 + "@{}}", r"\toprule",
              r" & & & \multicolumn{3}{c}{$\varepsilon=0.05$} & \multicolumn{3}{c}{$\varepsilon=0.10$}\\",
@@ -389,7 +389,7 @@ def tab_ac(garver, rts):
 def tab_by_k(rows, system, first_column):
     """Trials per K, method and eps: feasible plans, or at eps 0.01 in RTS-24 (no feasible plan exists) no plan returned."""
     sizes = sorted({int(r["K"]) for r in rows if MIN_K <= int(r["K"]) <= MAX_K})
-    head = " & ".join(["TPM", r"\shortstack{TPM with\\margin}", "SAA", r"\shortstack{Conservative\\SAA}"])
+    head = " & ".join(r"\%s" % m for _, _, m in METHODS)
     titles = {"0.01": ("0.01", r"No plan returned", "noPlanHeader"), "0.05": ("0.05", r"Feasible plan returned", "feasibleHeader"), "0.1": ("0.10", r"Feasible plan returned", "feasibleHeader")}
     if first_column == "feasible":
         groups = " ".join(rf"& \multicolumn{{4}}{{c}}{{$\varepsilon={titles[e][0]}$}}" for e in EPS)
