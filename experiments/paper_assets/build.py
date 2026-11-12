@@ -87,7 +87,7 @@ def fig_scaling_constraints(rows):
 def fig_error(rows):
     """Mean absolute error of the learned shortfall probability against the reference, per system, against K."""
     out = [r"\begin{tikzpicture}",
-           r"\begin{axis}[paperaxis, height=0.55\columnwidth, xmode=log, xmin=8, xmax=1300, ymin=0, ymax=0.08, xlabel={Training scenarios $K$},"
+           r"\begin{axis}[paperaxis, height=0.55\columnwidth, xmode=log, xmin=8, xmax=1300, ymin=0, ymax=0.11, ytick={0,0.02,0.04,0.06,0.08,0.10}, xlabel={Training scenarios $K$},"
            r" ylabel={Mean absolute error}, xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1{,}000},"
            r" scaled y ticks=false, yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},"
            r" legend columns=3, legend style={at={(0.5,1.04)}, anchor=south, /tikz/every even column/.append style={column sep=3pt}}]"]
@@ -180,11 +180,11 @@ def fig_garver_frontier(plans):
     out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
            r"\begin{axis}[paperaxis, name=garverCost, scale only axis, width=\columnwidth-1.2cm, height=0.36\columnwidth, ymode=log,"
            r" xmin=-5, xmax=270, ymin=5e-4, ymax=1, xlabel={Investment cost (US\$)},",
-           r"scaled x ticks=false,",
+           r"scaled x ticks=false, xtick={0,50,100,150,200,250}, xticklabels={0,50,100,150,200,250},",
            r"ylabel={Estimated inadequacy probability (\%)},",
            r"ytick={0.001,0.01,0.1,1}, yticklabels={0.1,1,10,100}, unbounded coords=jump,"
            r" xlabel style={name=garverCostXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.16)}, anchor=north},"
-           r" ylabel style={at={(axis description cs:-0.09,0.5)}, anchor=south},"
+           r" ylabel style={at={(axis description cs:-0.068,0.5)}, anchor=south},"
            r" legend columns=2, legend style={at={(0.5,1.03)}, anchor=south, /tikz/every even column/.append style={column sep=6pt}}]"]
     for eps in (0.01, 0.05, 0.10):
         out.append(rf"\addplot[ref, line width=0.5pt, forget plot] coordinates {{(-5,{eps}) (270,{eps})}};"
@@ -287,7 +287,7 @@ def fig_gep_grid(rows):
            r"          inner sep=0pt, minimum size=2\pgfplotmarksize,",
            r"          draw=none, fill] {};%",
            r"}",
-           r"\begin{axis}[width=\columnwidth, height=0.68\columnwidth, scale only axis=false, enlargelimits=false,"
+           r"\begin{axis}[width=\columnwidth-1.1cm, height=0.551\columnwidth, scale only axis=false, enlargelimits=false,"
            rf" xmin=-0.5, xmax={n_x - 0.5}, ymin=-0.5, ymax={n_y - 0.5}, axis on top, grid=major,",
            r"major grid style={draw=black!15, line width=0.2pt},"
            rf"xtick={{0,2,...,{n_x - 1}}}, xticklabels={{{','.join(str(v) for v in pvs[::2])}}},"
@@ -299,7 +299,7 @@ def fig_gep_grid(rows):
            r" colormap={risk}{color=(riskLight) color=(riskMid) color=(riskDark)},"
            rf" point meta min=-3, point meta max={math.log10(top):.4f},"
            rf" colorbar, colorbar style={{width=2.2mm, ytick={{-3,-2,-1,{math.log10(top):.4f}}}, yticklabels={{$\le 10^{{-3}}$,$10^{{-2}}$,$10^{{-1}}$,$\ge {top}$}},"
-           r" yticklabel style={font=\scriptsize}, ylabel={Inadequacy probability}, ylabel style={font=\footnotesize, yshift=10pt}}]",
+           r" yticklabel style={font=\footnotesize}, ylabel={Inadequacy probability}, ylabel style={font=\footnotesize, yshift=10pt}}]",
            rf"\addplot[matrix plot*, mesh/cols={n_x}, point meta=explicit, shader=flat corner, forget plot] coordinates {{{cells}}};"]
     for eps in EPS_GRID:
         ok = {k: p[k] <= eps for k in p}
@@ -376,53 +376,67 @@ def tab_decisions(pooled, margin_systems):
     return HEADER.format(src="paper/assets/data/decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
+def zero_cell(r):
+    """Why a cell has no feasible plan: plans returned but none feasible (rose), or no plan in any trial: for SAA
+    because every solve hit the one-hour limit (gold), for the TPM because no plan meets the limit (blue)."""
+    if float(r["no_plan"]) < 0.999:
+        return "wrongplan"
+    # shortcut: an SAA cell with no plan at all is read as time-outs (true in every such cell: RTS-24, K = 500, 1,000);
+    # carry the solve status into decision_summary.csv if a cell can be empty without a time-out
+    return "timelimit" if r["method"].startswith("saa") else "noplan"
+
+
+TAB_COMBINED_HEAD = ['\\begin{table*}[!t]', '    \\centering', '    \\caption{Trial Outcomes by Training Sample Size and Inadequacy Limit, with Feasible Shares and Median Extra Investment Costs}', '    \\label{tab:combined_main_results}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{2.5pt}', '    \\renewcommand{\\arraystretch}{0.92}', '    \\definecolor{timelimit}{HTML}{F6DE8D}% gold: no plan, every SAA solve at the one-hour limit', '    \\definecolor{wrongplan}{HTML}{F8D7D7}% rose: plans returned, all infeasible', '    \\definecolor{noplan}{HTML}{CFE2F3}% blue: no plan returned in any trial, without a time-out', '    \\newcommand{\\TL}{\\cellcolor{timelimit}0/5}', '    \\newcommand{\\TLlast}{\\multicolumn{1}{>{\\columncolor{timelimit}[\\tabcolsep][0pt]}c@{}}{0/5}}% last column: no overhang past the rule', '    \\begin{tabular*}{\\textwidth}{@{\\extracolsep{\\fill}}l*{12}{c}@{}}', '    \\toprule', '    & \\multicolumn{4}{c}{$\\varepsilon=0.01$} & \\multicolumn{4}{c}{$\\varepsilon=0.05$} & \\multicolumn{4}{c}{$\\varepsilon=0.10$}\\\\', '    \\cmidrule(lr){2-5}\\cmidrule(lr){6-9}\\cmidrule(lr){10-13}', '    $K$ & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv\\\\', '    \\midrule']
+TAB_COMBINED_NOTE = ['    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\textwidth}{\\scriptsize\\raggedright', '    Fractions: trials returning a feasible plan / all trials. Feasible share: the same over all $K$ (the SAA methods run five trials instead of 30 from $K=200$, so their shares weigh small $K$ more). Median extra cost: median percentage above the cheapest reference-feasible plan over the feasible trials; a dash means none. No plan returned: {\\setlength{\\fboxsep}{0.8pt}\\colorbox{timelimit}{\\phantom{0/5}}} every SAA solve reached the one-hour limit; {\\setlength{\\fboxsep}{0.8pt}\\colorbox{noplan}{\\phantom{0/5}}} the method found none that meets the limit. {\\setlength{\\fboxsep}{0.8pt}\\colorbox{wrongplan}{\\phantom{0/5}}}: plans returned, but all infeasible.}', '\\end{table*}']
+
+
 def tab_combined(summary, pooled):
-    """Trials with a feasible plan per K, method and eps for the three DC systems, with pooled counts, rates and median
-    extra cost (layout by Mohannad, 10 Nov)."""
+    """Trials with a feasible plan per K, method and eps for the three DC systems, with feasible shares and median
+    extra cost; empty cells coloured by why they are empty (layout by Mohannad, 10-11 Nov)."""
     sizes = sorted({int(r["K"]) for r in summary if MIN_K <= int(r["K"]) <= MAX_K})
-    heads = " & ".join(r"\%s" % m for _, _, m in METHODS)
     titles = {"A": r"Solar--storage \nmGEP", "G": r"\nmGarver{} (DC)", "R": r"\nmRTS{} (DC)"}
-    lines = [r"\begin{table*}[!t]", r"    \centering",
-             r"    \caption{Trial Outcomes by Training Sample Size and Inadequacy Limit, with Pooled Rates and Median Extra Investment Costs}",
-             r"    \label{tab:combined_main_results}", r"    \footnotesize", r"    \setlength{\tabcolsep}{2.5pt}", r"    \renewcommand{\arraystretch}{0.95}",
-             r"    \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l*{12}{c}@{}}", r"    \toprule",
-             r"    & \multicolumn{4}{c}{$\varepsilon=0.01$} & \multicolumn{4}{c}{$\varepsilon=0.05$} & \multicolumn{4}{c}{$\varepsilon=0.10$}\\",
-             r"    \cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-13}", rf"    $K$ & {heads} & {heads} & {heads}\\", r"    \midrule"]
+    keys = [(e, m) for e in EPS for m, _, _ in METHODS]
+    lines = list(TAB_COMBINED_HEAD)
     for n, (system, _, _) in enumerate(SYSTEMS):
         lines += [rf"    \multicolumn{{13}}{{@{{}}l}}{{\textbf{{{titles[system]}}}}}\\", r"    \addlinespace[1pt]"]
-        totals = {}
+        totals, noted = {}, False
         for k in sizes:
             cells = []
-            for eps in EPS:
-                for method, _, _ in METHODS:
-                    r = next(r for r in summary if r["system"] == system and r["method"] == method and r["eps"] == eps and int(r["K"]) == k)
-                    trials, hit = int(r["n"]), round(num(r["feasible"]) * int(r["n"]))
-                    a, b = totals.get((eps, method), (0, 0))
-                    totals[eps, method] = (a + hit, b + trials)
-                    cells.append(f"{hit}/{trials}")
+            for i, (eps, method) in enumerate(keys):
+                r = next(r for r in summary if r["system"] == system and r["method"] == method and r["eps"] == eps and int(r["K"]) == k)
+                trials, hit = int(r["n"]), round(num(r["feasible"]) * int(r["n"]))
+                a, b = totals.get((eps, method), (0, 0))
+                totals[eps, method] = (a + hit, b + trials)
+                why = zero_cell(r) if hit == 0 else None
+                if why == "timelimit":
+                    assert trials == 5, (system, k, method)  # \TL prints 0/5
+                    cells.append(r"\TLlast" if i == len(keys) - 1 else r"\TL")
+                else:
+                    cells.append((rf"\cellcolor{{{why}}}" if why else "") + f"{hit}/{trials}")
+            if any(c.startswith(r"\TL") for c in cells) and not noted:
+                lines.append("    % SAA and SAA+ at K=500 and 1,000: no plan in all five trials, every SAA solve at the one-hour limit (gold cells)")
+                noted = True
             lines.append("    " + (str(k) if k < 1000 else r"$1{,}000$") + " & " + " & ".join(cells) + r"\\")
-        keys = [(e, m) for e in EPS for m, _, _ in METHODS]
         extra = [next(r for r in pooled if r["system"] == system and r["method"] == m and r["eps"] == e)["premium_feasible"] for e, m in keys]
         lines += [r"    \addlinespace[2pt]",
-                  "    Pooled count & " + " & ".join(f"{totals[k][0]}/{totals[k][1]}" for k in keys) + r"\\",
-                  "    Pooled rate & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" for k in keys) + r"\\",
+                  "    %Pooled count & " + " & ".join(f"{totals[k][0]}/{totals[k][1]}" for k in keys) + r"\\",
+                  "    Feasible share & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" for k in keys) + r"\\",
                   "    Median extra cost & " + " & ".join(pct(v) + (r"\%" if pct(v) != "--" else "") for v in extra) + r"\\"]
         lines.append(r"    \midrule" if n < len(SYSTEMS) - 1 else r"    \bottomrule")
-    lines += [r"    \end{tabular*}", r"    \par\vspace{4pt}", r"    \noindent\parbox{\textwidth}{\scriptsize\raggedright",
-              r"    Fractions give trials returning a feasible plan / all trials. Pooled counts sum the seven training sizes; pooled rates are the corresponding percentages, using each method's available trials and therefore different weights for $K$ across methods. Median extra cost is the percentage above the cheapest reference-feasible plan, calculated across all feasible trial outcomes; a dash means it is undefined. At $\varepsilon=0.01$, no RTS--24 candidate is reference-feasible, so all feasible-plan counts and rates are zero and extra cost is undefined.}",
-              r"\end{table*}"]
+    lines += TAB_COMBINED_NOTE
     return HEADER.format(src="paper/assets/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
 def tab_encoding(rows):
     """Garver's encoding study: error against the native model, error near eps, MILP size and solve time per encoding."""
     names = {"max": "Max only", "pwl3": "PWL3", "pwl5": "PWL5", "pwl9": "PWL9", "pwl17": "PWL17"}
-    lines = [r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
-             r" & Mean abs. & Rel.\ error & & & Solve\\", r"Encoding & error & near $\varepsilon$ & Constraints & Binaries & (s)\\", r"\midrule"]
+    lines = [r"\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}", r"\toprule",
+             r" & & Rel.\ error & & & & Solve\\", r"Encoding & MAE & near $\varepsilon$ & Constraints & Variables & Binaries & time (s)\\", r"\midrule"]
     for enc, label in names.items():
         r = next(r for r in rows if r["system"] == "G" and r["encoding"] == enc)
-        lines.append(rf"{label} & {num(r['abs_error']):.3f} & {100 * num(r['rel_error_near_eps']):.1f}\% & {num(r['constraints']):,.0f} & {num(r['binaries']):,.0f} & {num(r['solve_median_s']):.1f}\\".replace(",", r"{,}"))
-    lines += [r"\bottomrule", r"\end{tabular}"]
+        lines.append((rf"{label} & {num(r['abs_error']):.3f} & {100 * num(r['rel_error_near_eps']):.1f}\% & {num(r['constraints']):,.0f} & {int(num(r['variables']) + 0.5):,}"
+                      rf" & {num(r['binaries']):,.0f} & {num(r['solve_median_s']):.1f}\\").replace(",", r"{,}"))
+    lines += [r"\bottomrule", r"\end{tabular*}"]
     return HEADER.format(src="paper/assets/data/encoding.csv") + "\n".join(lines) + "\n"
 
 
