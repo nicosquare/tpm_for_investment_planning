@@ -18,6 +18,11 @@ import numpy as np
 import pandas as pd
 
 OUT, EPS, FRACTIONS = Path("data/margin"), (0.01, 0.05, 0.10), (0.25, 0.5, 1.0)
+SWEEP = tuple(round(0.01 * i, 2) for i in range(1, 11))  # Garver: every percent (Fig. 5 sweep, 12 Nov)
+
+
+def eps_of(case):
+    return SWEEP if case in ("b", "b-ac") else EPS
 FITS = {"a": "data/fits/sweep-6h-k128-pool10k", "b": "data/case_b/campaign", "rts24": "data/case_b/rts24/campaign-w10",
         "rts24-864": "data/case_b/rts24-864/campaign-w10", "b-ac": "data/case_b/ac/protocol/ac",
         "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
@@ -39,7 +44,9 @@ def solver(case):
 
 def candidate(case, folder, alpha):
     """The exact-risk MILP result at sample level alpha (eps = alpha reuses the canonical file)."""
-    path = Path(folder) / (f"milp-eps{alpha:g}.json" if alpha in EPS else f"milp-alpha{alpha:g}.json")
+    path = Path(folder) / (f"milp-eps{alpha:g}.json" if alpha in eps_of(case) else f"milp-alpha{alpha:g}.json")
+    if case == "b" and not path.exists() and alpha in SWEEP:  # TPM-DC at every percent: the protocol/dc solves of the same fits
+        path = Path("data/case_b/ac/protocol/dc") / Path(folder).parent.name / Path(folder).name / path.name
     return json.loads(path.read_text()) if path.exists() else None
 
 
@@ -83,7 +90,7 @@ def ac_validation(case):
     per = ref.groupby("key").failure.agg(["sum", "size"])
     truth = pd.DataFrame({"p": per["sum"] / per["size"], "n": per["size"], "cost": cost.reindex(per.index)})
     truth[["lo", "hi"]] = [wilson(int(a), int(b)) for a, b in zip(per["sum"], per["size"])]
-    return fail, truth, {e: truth[truth.hi <= e].cost.min() if (truth.hi <= e).any() else np.nan for e in EPS}
+    return fail, truth, {e: truth[truth.hi <= e].cost.min() if (truth.hi <= e).any() else np.nan for e in SWEEP}
 
 
 def validation(case):
@@ -98,7 +105,7 @@ def validation(case):
         ref = pd.read_csv("data/studies/reference_summary.csv")
         ref["key"] = list(zip(ref.battery_option_id, ref.solar_option_id))
         truth = ref.set_index("key")[["p", "lo", "hi", "cost"]]
-        return fail, truth, {e: truth[truth.hi <= e].cost.min() for e in EPS}  # interval rule (global protocol; same optima)
+        return fail, truth, {e: truth[truth.hi <= e].cost.min() for e in SWEEP}  # interval rule (global protocol; same optima)
     if case in ("b-ac", "rts24-ac"):
         return ac_validation(case)
     if case == "b":
@@ -117,7 +124,7 @@ def validation(case):
     fail.columns = [tuple(int(plans[i][c]) for c in cands) for i in fail.columns]
     ref["key"] = [tuple(int(v) for v in row) for row in ref[list(cands)].to_numpy()]
     truth = ref.set_index("key")[["p", "lo", "hi", "cost"]]
-    return fail, truth, {e: truth[truth[rule] <= e].cost.min() if (truth[rule] <= e).any() else np.nan for e in EPS}
+    return fail, truth, {e: truth[truth[rule] <= e].cost.min() if (truth[rule] <= e).any() else np.nan for e in SWEEP}
 
 
 def score_ac(case):
@@ -146,7 +153,7 @@ if __name__ == "__main__":
     if stage == "milps":
         shard, n = int(sys.argv[3]), int(sys.argv[4])
         solve = solver(case)
-        alphas = sorted({f * e for e in EPS for f in FRACTIONS} - set(EPS))
+        alphas = sorted({round(f * e, 6) for e in eps_of(case) for f in FRACTIONS} - set(eps_of(case)))
         for f in folders(case)[shard::n]:
             folder = Path(f).parent
             for alpha in alphas:
@@ -162,7 +169,7 @@ if __name__ == "__main__":
             folder = Path(f).parent
             k, t = int(folder.parent.name[5:]), int(folder.name[6:])
             days = np.random.default_rng(1000 + t).choice(len(fail), min(k, len(fail)), replace=False)
-            for eps in EPS:
+            for eps in eps_of(case):
                 cands = []
                 for frac in FRACTIONS:
                     key = plan_key(case, candidate(case, folder, round(frac * eps, 6)))

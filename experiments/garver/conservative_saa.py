@@ -16,7 +16,7 @@ import pandas as pd
 from tpm_for_investment_planning.case_b import garver
 
 OUT, CAMPAIGN = Path("data/case_b/conservative-saa"), Path("data/case_b/campaign")
-EPS, DAYS = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)
+EPS, DAYS = tuple(round(0.01 * i, 2) for i in range(1, 11)), (10, 20, 50, 100, 200, 500, 1000)  # every percent (Fig. 5 sweep, 12 Nov)
 
 
 def trials(k):
@@ -29,11 +29,18 @@ def count(alpha, k):
 
 
 def sources(k, t):
-    """failure-day count -> result file: canonical files first, then this run's."""
-    found = {count(e, k): CAMPAIGN / f"days-{k}/trial-{t}/saa-eps{e:g}.json" for e in EPS}
+    """failure-day count -> result file: an existing file if any (canonical saa-eps, then saa-f), else where to write
+    it (saa-eps<eps> when the count is some eps's own SAA, so plain SAA-DC has a file at every eps; else saa-f<count>)."""
+    options = {}
+    for e in EPS:
+        options.setdefault(count(e, k), []).append(CAMPAIGN / f"days-{k}/trial-{t}/saa-eps{e:g}.json")
     for e in EPS:
         for alpha in (e / 4, e / 2):
-            found.setdefault(count(alpha, k), OUT / f"days-{k}/trial-{t}/saa-f{count(alpha, k)}.json")
+            options.setdefault(count(alpha, k), [])
+    found = {}
+    for c, paths in options.items():
+        paths = paths + [OUT / f"days-{k}/trial-{t}/saa-f{c}.json"]
+        found[c] = next((p for p in paths if p.exists()), paths[0])
     return found
 
 
@@ -47,10 +54,14 @@ def solve(shard, shards):
             if path.exists():
                 continue
             loads, cf = saa_inputs(training_days(pool, k, t))
-            result = saa.solve(loads, cf, (c + 0.5) / k, threads=9)  # any alpha with floor(alpha k) = c
+            result = saa.solve(loads, cf, (c + 0.5) / k, threads=8, time_limit=3600.0)  # any alpha with floor(alpha k) = c; global protocol
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(dict(result, failure_days_allowed=c), indent=1))
             print(f"{path} status={result['status']} {result['solve_seconds']:.0f}s", flush=True)
+        for e in EPS:  # plain SAA-DC reads saa-eps<eps>: copy a count solved under another name
+            target, src = CAMPAIGN / f"days-{k}/trial-{t}/saa-eps{e:g}.json", sources(k, t)[count(e, k)]
+            if not target.exists() and src.exists():
+                target.write_text(src.read_text())
 
 
 def select():

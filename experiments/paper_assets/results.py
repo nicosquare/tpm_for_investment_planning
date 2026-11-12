@@ -96,6 +96,7 @@ def decisions():
     if Path("data/margin/rts24-864.csv").exists():
         add("R", "tpm-m", pd.read_csv("data/margin/rts24-864.csv"), "plan")
     d = pd.DataFrame(rows)
+    d = d[d.eps.isin(EPS)]  # the Garver margin and SAA files also hold every percent (Fig. 5 sweep)
     d = d[d.K.isin(GRID) & (d.method.str.startswith("tpm") | (d.K <= 100) | (d.trial < 5))]  # Case A's older SAA trials 5-29 at K >= 200 are outside the protocol
     check_trials(d)
     out = []
