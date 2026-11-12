@@ -390,11 +390,24 @@ TAB_COMBINED_HEAD = ['\\begin{table*}[!t]', '    \\centering', '    \\caption{Tr
 TAB_COMBINED_NOTE = ['    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\textwidth}{\\scriptsize\\raggedright', '    Fractions: trials returning a feasible plan / all trials. Feasible share: the same over all $K$ (the SAA methods run five trials instead of 30 from $K=200$, so their shares weigh small $K$ more). Median extra cost: median percentage above the cheapest reference-feasible plan over the feasible trials; a dash means none. No plan returned: {\\setlength{\\fboxsep}{0.8pt}\\colorbox{timelimit}{\\phantom{0/5}}} every SAA solve reached the one-hour limit; {\\setlength{\\fboxsep}{0.8pt}\\colorbox{noplan}{\\phantom{0/5}}} the method found none that meets the limit. {\\setlength{\\fboxsep}{0.8pt}\\colorbox{wrongplan}{\\phantom{0/5}}}: plans returned, but all infeasible.}', '\\end{table*}']
 
 
-def tab_combined(summary, pooled):
+AC_ROWS = True  # 12 Nov trial: AC-feasible share of the DC plans and the TPM trained on AC labels, under each network
+
+
+def ac_cells(rows, methods):
+    """Pooled AC-feasible share per (eps, column); methods: one per table column, None for a dash."""
+    out = []
+    for e in EPS:
+        for m in methods:
+            r = next((r for r in rows if r["method"] == m and abs(num(r["eps"]) - float(e)) < 1e-9), None) if m else None
+            out.append(rf"{100 * num(r['feasible']):.0f}\%" if r else "--")
+    return out
+
+
+def tab_combined(summary, pooled, ac=None, no_optimum=frozenset()):
     """Trials with a feasible plan per K, method and eps for the three DC systems, with feasible shares and median
     extra cost; empty cells coloured by why they are empty (layout by Mohannad, 10-11 Nov)."""
     sizes = sorted({int(r["K"]) for r in summary if MIN_K <= int(r["K"]) <= MAX_K})
-    titles = {"A": r"Solar--storage \nmGEP", "G": r"\nmGarver{} (DC)", "R": r"\nmRTS{} (DC)"}
+    titles = {"A": r"\nmGEP", "G": r"\nmGarver{} (DC)", "R": r"\nmRTS{} (DC)"}
     keys = [(e, m) for e in EPS for m, _, _ in METHODS]
     lines = list(TAB_COMBINED_HEAD)
     for n, (system, _, _) in enumerate(SYSTEMS):
@@ -416,14 +429,29 @@ def tab_combined(summary, pooled):
             if any(c.startswith(r"\TL") for c in cells) and not noted:
                 lines.append("    % SAA and SAA+ at K=500 and 1,000: no plan in all five trials, every SAA solve at the one-hour limit (gold cells)")
                 noted = True
-            lines.append("    " + (str(k) if k < 1000 else r"$1{,}000$") + " & " + " & ".join(cells) + r"\\")
+            five = any(int(r["n"]) == 5 for r in summary if r["system"] == system and int(r["K"]) == k)  # SAA methods' 5-trial rows
+            label = (str(k) + (r"$^*$" if five else "")) if k < 1000 else (r"$1{,}000^*$" if five else r"$1{,}000$")  # one math group: "$$" would open display math
+            lines.append("    " + label + " & " + " & ".join(cells) + r"\\")
         extra = [next(r for r in pooled if r["system"] == system and r["method"] == m and r["eps"] == e)["premium_feasible"] for e, m in keys]
         lines += [r"    \addlinespace[2pt]",
                   "    %Pooled count & " + " & ".join(f"{totals[k][0]}/{totals[k][1]}" for k in keys) + r"\\",
-                  "    Feasible share & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" for k in keys) + r"\\",
+                  "    Feasible share & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" + (r"$^\dagger$" if (system, k[0]) in no_optimum else "") for k in keys) + r"\\",
                   "    Median extra cost & " + " & ".join(pct(v) + (r"\%" if pct(v) != "--" else "") for v in extra) + r"\\"]
+        if AC_ROWS and ac and system in ac:  # the AC-label story: the plans above under AC, then the same TPM trained on AC labels
+            lines += [r"    \cmidrule(lr){1-13}", r"    \multicolumn{13}{@{}l}{\textit{Scored under AC:}}\\",
+                      r"    \quad DC plans & " + " & ".join(ac_cells(ac[system], ["tpm-dc", "tpm-dc-m", "saa-dc", "saa-c-dc"])) + r"\\",
+                      r"    \quad TPM trained on AC labels & " + " & ".join(ac_cells(ac[system], ["tpm-ac", "tpm-ac-m", None, None])) + r"\\"]
         lines.append(r"    \midrule" if n < len(SYSTEMS) - 1 else r"    \bottomrule")
-    lines += TAB_COMBINED_NOTE
+    note = list(TAB_COMBINED_NOTE)
+    i = next(n for n, l in enumerate(note) if "five trials instead of 30 from $K=200$" in l)
+    note[i] = note[i].replace(r"Feasible share: the same over all $K$ (the SAA methods run five trials instead of 30 from $K=200$, so their shares weigh small $K$ more).",
+                              r"Feasible share: the same over all $K$. $^*$SAA methods: five trials instead of 30, so their shares weigh small $K$ more.")
+    if AC_ROWS and ac:
+        i = next(n for n, l in enumerate(note) if l.rstrip().endswith("all infeasible.}"))
+        note[i] = note[i].rstrip()[:-1] + r" Scored under AC (\nmGarver, \nmRTS): feasible share against the AC reference, for the DC plans above and for the TPM trained on AC labels instead of DC labels (\nmTPMac, \nmTPMacv; SAA cannot be trained on AC labels).}"
+    if no_optimum:
+        note[i] = note[i].rstrip()[:-1] + r" $^\dagger$No candidate meets this limit on the reference, so returning no plan (blue) is the correct outcome.}"
+    lines += note
     return HEADER.format(src="paper/assets/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
@@ -531,7 +559,9 @@ if __name__ == "__main__":
     open("paper/assets/fig_garver_ac.tex", "w").write(fig_garver_ac(read(D + "garver_ac_plans.csv"), read(D + "garver_ac_pooled.csv")))
     open("paper/assets/tab_decisions.tex", "w").write(tab_decisions(pooled, margin))
     by_k = read(D + "decision_summary.csv")
-    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled))
+    no_optimum = {(r["system"], r["eps"]) for r in read(D + "decisions.csv") if r["optimum"] in ("", "nan")}  # no reference-feasible plan
+    no_optimum = {(s_, e) for s_, e in no_optimum for e in [next(x for x in EPS if abs(float(x) - float(e)) < 1e-9)]}
+    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, {"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}, no_optimum))
     open("paper/assets/tab_gep_by_k.tex", "w").write(tab_by_k(by_k, "A", "feasible"))
     open("paper/assets/tab_garver_dc_by_k.tex", "w").write(tab_by_k(by_k, "G", "feasible"))
     open("paper/assets/tab_rts24_dc_by_k.tex", "w").write(tab_by_k(by_k, "R", "no_plan"))
