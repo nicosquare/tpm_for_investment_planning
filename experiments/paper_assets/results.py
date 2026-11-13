@@ -282,6 +282,9 @@ if __name__ == "__main__":
         summarize(frame).to_csv(OUT / f"{name}_summary.csv", index=False)
         pooled = summarize(frame[frame.K.isin(GRID)], by=("system", "method", "eps"))
         pooled.to_csv(OUT / f"{name}_pooled.csv", index=False)
+        if name == "garver_ac":  # Fig. 5 variant: pooled within K <= 100 and K >= 200 instead of over all K
+            bands = frame[frame.K.isin(GRID)].assign(band=np.where(frame.K <= 100, "small", "large"))
+            summarize(bands, by=("system", "band", "method", "eps")).to_csv(OUT / "garver_ac_bands.csv", index=False)
         print(pooled.round(3).to_string())
         pairs = (("tpm-ac", "tpm-dc"), ("tpm-ac", "saa-dc"), ("tpm-ac-m", "saa-c-dc"), ("tpm-ac-m", "tpm-dc-m"))
         print(paired(frame[frame.eps.isin(EPS)], pairs, f"{name}_paired").round(4).to_string())

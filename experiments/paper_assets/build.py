@@ -180,7 +180,7 @@ def fig_garver_frontier(plans):
     out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
            r"\begin{axis}[paperaxis, name=garverCost, scale only axis, width=\columnwidth-1.2cm, height=0.36\columnwidth, ymode=log,"
            r" xmin=-5, xmax=270, ymin=5e-4, ymax=1, xlabel={Investment cost (US\$)},",
-           r"scaled x ticks=false, xtick={0,50,100,150,200,250}, xticklabels={0,50,100,150,200,250},",
+           r"scaled x ticks=false, xtick={0,50,100,150,200,250}, xticklabels={0,5,10,15,20,25},",
            r"ylabel={Estimated inadequacy probability (\%)},",
            r"ytick={0.001,0.01,0.1,1}, yticklabels={0.1,1,10,100}, unbounded coords=jump,"
            r" xlabel style={name=garverCostXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.16)}, anchor=north},"
@@ -197,7 +197,7 @@ def fig_garver_frontier(plans):
         out.append(rf"\addplot[{style}, const plot, mark=none, line width=1.1pt] coordinates {{{frontier(prefix + '_p')}}}; \addlegendentry{{{label}: lowest within budget}}")
     out += [r"\end{axis}",
             r"\node[anchor=north east, font=\scriptsize, inner sep=0pt, yshift=-11pt]",
-            r"    at (garverCost.south east) {$\times10^{3}$};",
+            r"    at (garverCost.south east) {$\times10^{4}$};",
             r"\coordinate (garverCostBottom) at (garverCostXLabel.south);",
             r"\pgfresetboundingbox",
             r"\path[use as bounding box]",
@@ -207,9 +207,12 @@ def fig_garver_frontier(plans):
     return HEADER.format(src="paper/assets/data/garver_ac_plans.csv") + "\n".join(out) + "\n"
 
 
-def fig_garver_ac(plans, pooled):
-    """Garver under AC against eps: the share of decisions feasible under AC. Shaded: eps where the DC and AC optimal
-    plans differ."""
+AC_METHODS = (("tpm-ac", "tpm", r"\nmTPMac"), ("tpm-dc", "tpmdc", r"\nmTPMdc"), ("saa-dc", "saa", r"\nmSAAdc"),
+              ("tpm-ac-m", "tpmmargin", r"\nmTPMacv"), ("tpm-dc-m", "tpmdc, mark=square", r"\nmTPMdcv"), ("saa-c-dc", "saacons", r"\nmSAAdcv"))
+
+
+def garver_window(plans):
+    """Shading: the eps window where the cheapest AC-feasible and DC-feasible Garver plans differ."""
     grid = [round(0.01 + 0.0005 * n, 4) for n in range(191)]  # from the smallest eps evaluated; none is AC-feasible below
 
     def optimum(col, eps):
@@ -219,7 +222,24 @@ def fig_garver_ac(plans, pooled):
     differ = [e for e, a, b in zip(grid, dc, ac) if a != b]
     lo, hi = min(differ), max(differ) + 0.0005
     assert all(lo <= e < hi for e in differ), "the DC and AC optima differ on more than one window of eps"
-    shade = rf"\fill[gray!18] (axis cs:{lo:.4f},\pgfkeysvalueof{{/pgfplots/ymin}}) rectangle (axis cs:{hi:.4f},\pgfkeysvalueof{{/pgfplots/ymax}});"
+    return rf"\fill[gray!18] (axis cs:{lo:.4f},\pgfkeysvalueof{{/pgfplots/ymin}}) rectangle (axis cs:{hi:.4f},\pgfkeysvalueof{{/pgfplots/ymax}});"
+
+
+def ac_curves(rows, legend=True):
+    """One curve per AC method: a line where the method has the eps sweep, markers where it has three levels only."""
+    out = []
+    for method, style, label in AC_METHODS:
+        pts = sorted((r for r in rows if r["method"] == method), key=lambda r: num(r["eps"]))
+        coords = " ".join(f"({num(r['eps']):g},{num(r['feasible']):.3f})" for r in pts)
+        extra = ", only marks" if len(pts) <= 3 else ""
+        out.append(rf"\addplot[{style}{extra}, mark size=1.4pt] coordinates {{{coords}}};" + (rf" \addlegendentry{{{label}}}" if legend else ""))
+    return out
+
+
+def fig_garver_ac(plans, pooled):
+    """Garver under AC against eps: the share of decisions feasible under AC, pooled over K. Shaded: eps where the DC and
+    AC optimal plans differ."""
+    shade = garver_window(plans)
     out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
            r"\begin{axis}[paperaxis, name=garverFeas, scale only axis, width=\columnwidth-3.34cm, xmin=0.005, xmax=0.105,"
            r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={1,2,3,4,5,6,7,8,9,10},"
@@ -229,12 +249,7 @@ def fig_garver_ac(plans, pooled):
            r" ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south},"
            r" legend columns=1, legend cell align=left, legend style={at={(1.03,1)}, anchor=north west, name=garverFeasLegend}]",
            shade]
-    for method, style, label in (("tpm-ac", "tpm", r"\nmTPMac"), ("tpm-dc", "tpmdc", r"\nmTPMdc"), ("saa-dc", "saa", r"\nmSAAdc"),
-                                 ("tpm-ac-m", "tpmmargin", r"\nmTPMacv"), ("tpm-dc-m", "tpmdc, mark=square", r"\nmTPMdcv"), ("saa-c-dc", "saacons", r"\nmSAAdcv")):
-        pts = sorted((r for r in pooled if r["method"] == method), key=lambda r: num(r["eps"]))
-        coords = " ".join(f"({num(r['eps']):g},{num(r['feasible']):.3f})" for r in pts)
-        extra = "" if method in ("tpm-ac", "tpm-dc") else ", only marks"  # the sweep covers these two; the others run at three levels
-        out.append(rf"\addplot[{style}{extra}, mark size=1.4pt] coordinates {{{coords}}}; \addlegendentry{{{label}}}")
+    out += ac_curves(pooled)
     out += [r"\end{axis}",
             r"\coordinate (garverFeasBottom) at (garverFeasXLabel.south);",
             r"\pgfresetboundingbox",
@@ -243,6 +258,29 @@ def fig_garver_ac(plans, pooled):
             r"    rectangle ([yshift=0.1cm]garverFeasLegend.east |- garverFeas.north);",
             r"\end{tikzpicture}%", ""]
     return HEADER.format(src="paper/assets/data/garver_ac_plans.csv and garver_ac_pooled.csv") + "\n".join(out) + "\n"
+
+
+def fig_garver_ac_bands(plans, bands):
+    """As fig_garver_ac, pooled within two bands of K instead of over all K: K <= 100 (top; TPM and SAA 30 trials per K)
+    and K >= 200 (bottom; SAA 5 trials per K), so the small- and large-data regimes are not mixed in one point."""
+    shade = garver_window(plans)
+    common = (r"paperaxis, scale only axis, width=\columnwidth-3.34cm, height=0.27\columnwidth, xmin=0.005, xmax=0.105,"
+              r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, ymin=-0.04, ymax=1.04, ytick={0,0.25,0.5,0.75,1},"
+              r" yticklabels={0,25,50,75,100}, ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south}")
+    out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
+           r"\begin{axis}[" + common + r", name=bandSmall, xticklabels={}, ylabel={AC-feasible trials (\%)},"
+           r" legend columns=1, legend cell align=left, legend style={at={(1.03,1)}, anchor=north west, name=bandLegend}]", shade]
+    out += ac_curves([r for r in bands if r["band"] == "small"])
+    out += [r"\node[anchor=north west, font=\scriptsize, fill=white, inner sep=1.5pt] at (rel axis cs:0.01,0.99) {$K\le 100$};", r"\end{axis}",
+            r"\begin{axis}[" + common + r", name=bandLarge, at={(bandSmall.south)}, anchor=north, yshift=-6pt, xticklabels={1,2,3,4,5,6,7,8,9,10},"
+            r" ylabel={AC-feasible trials (\%)}, xlabel={Allowed inadequacy probability $\varepsilon$ (\%)},"
+            r" xlabel style={name=bandXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.2)}, anchor=north}]", shade]
+    out += ac_curves([r for r in bands if r["band"] == "large"], legend=False)
+    out += [r"\node[anchor=north west, font=\scriptsize, fill=white, inner sep=1.5pt] at (rel axis cs:0.01,0.99) {$K\ge 200$};", r"\end{axis}",
+            r"\pgfresetboundingbox",
+            r"\path[use as bounding box] ([xshift=-1cm]bandLarge.south west |- bandXLabel.south) rectangle ([yshift=0.1cm]bandLegend.east |- bandSmall.north);",
+            r"\end{tikzpicture}%", ""]
+    return HEADER.format(src="paper/assets/data/garver_ac_plans.csv and garver_ac_bands.csv") + "\n".join(out) + "\n"
 
 
 def chain(segments):
@@ -390,20 +428,7 @@ TAB_COMBINED_HEAD = ['\\begin{table*}[!t]', '    \\centering', '    \\caption{Tr
 TAB_COMBINED_NOTE = ['    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\textwidth}{\\scriptsize\\raggedright', '    Fractions: trials returning a feasible plan / all trials. Feasible share: the same over all $K$ (the SAA methods run five trials instead of 30 from $K=200$, so their shares weigh small $K$ more). Median extra cost: median percentage above the cheapest reference-feasible plan over the feasible trials; a dash means none. No plan returned: {\\setlength{\\fboxsep}{0.8pt}\\colorbox{timelimit}{\\phantom{0/5}}} every SAA solve reached the one-hour limit; {\\setlength{\\fboxsep}{0.8pt}\\colorbox{noplan}{\\phantom{0/5}}} the method found none that meets the limit. {\\setlength{\\fboxsep}{0.8pt}\\colorbox{wrongplan}{\\phantom{0/5}}}: plans returned, but all infeasible.}', '\\end{table*}']
 
 
-AC_ROWS = True  # 12 Nov trial: AC-feasible share of the DC plans and the TPM trained on AC labels, under each network
-
-
-def ac_cells(rows, methods):
-    """Pooled AC-feasible share per (eps, column); methods: one per table column, None for a dash."""
-    out = []
-    for e in EPS:
-        for m in methods:
-            r = next((r for r in rows if r["method"] == m and abs(num(r["eps"]) - float(e)) < 1e-9), None) if m else None
-            out.append(rf"{100 * num(r['feasible']):.0f}\%" if r else "--")
-    return out
-
-
-def tab_combined(summary, pooled, ac=None, no_optimum=frozenset()):
+def tab_combined(summary, pooled, no_optimum=frozenset()):
     """Trials with a feasible plan per K, method and eps for the three DC systems, with feasible shares and median
     extra cost; empty cells coloured by why they are empty (layout by Mohannad, 10-11 Nov)."""
     sizes = sorted({int(r["K"]) for r in summary if MIN_K <= int(r["K"]) <= MAX_K})
@@ -429,30 +454,41 @@ def tab_combined(summary, pooled, ac=None, no_optimum=frozenset()):
             if any(c.startswith(r"\TL") for c in cells) and not noted:
                 lines.append("    % SAA and SAA+ at K=500 and 1,000: no plan in all five trials, every SAA solve at the one-hour limit (gold cells)")
                 noted = True
-            five = any(int(r["n"]) == 5 for r in summary if r["system"] == system and int(r["K"]) == k)  # SAA methods' 5-trial rows
-            label = (str(k) + (r"$^*$" if five else "")) if k < 1000 else (r"$1{,}000^*$" if five else r"$1{,}000$")  # one math group: "$$" would open display math
-            lines.append("    " + label + " & " + " & ".join(cells) + r"\\")
+            lines.append("    " + (str(k) if k < 1000 else r"$1{,}000$") + " & " + " & ".join(cells) + r"\\")
         extra = [next(r for r in pooled if r["system"] == system and r["method"] == m and r["eps"] == e)["premium_feasible"] for e, m in keys]
         lines += [r"    \addlinespace[2pt]",
                   "    %Pooled count & " + " & ".join(f"{totals[k][0]}/{totals[k][1]}" for k in keys) + r"\\",
                   "    Feasible share & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" + (r"$^\dagger$" if (system, k[0]) in no_optimum else "") for k in keys) + r"\\",
                   "    Median extra cost & " + " & ".join(pct(v) + (r"\%" if pct(v) != "--" else "") for v in extra) + r"\\"]
-        if AC_ROWS and ac and system in ac:  # the AC-label story: the plans above under AC, then the same TPM trained on AC labels
-            lines += [r"    \cmidrule(lr){1-13}", r"    \multicolumn{13}{@{}l}{\textit{Scored under AC:}}\\",
-                      r"    \quad DC plans & " + " & ".join(ac_cells(ac[system], ["tpm-dc", "tpm-dc-m", "saa-dc", "saa-c-dc"])) + r"\\",
-                      r"    \quad TPM trained on AC labels & " + " & ".join(ac_cells(ac[system], ["tpm-ac", "tpm-ac-m", None, None])) + r"\\"]
         lines.append(r"    \midrule" if n < len(SYSTEMS) - 1 else r"    \bottomrule")
     note = list(TAB_COMBINED_NOTE)
-    i = next(n for n, l in enumerate(note) if "five trials instead of 30 from $K=200$" in l)
-    note[i] = note[i].replace(r"Feasible share: the same over all $K$ (the SAA methods run five trials instead of 30 from $K=200$, so their shares weigh small $K$ more).",
-                              r"Feasible share: the same over all $K$. $^*$SAA methods: five trials instead of 30, so their shares weigh small $K$ more.")
-    if AC_ROWS and ac:
-        i = next(n for n, l in enumerate(note) if l.rstrip().endswith("all infeasible.}"))
-        note[i] = note[i].rstrip()[:-1] + r" Scored under AC (\nmGarver, \nmRTS): feasible share against the AC reference, for the DC plans above and for the TPM trained on AC labels instead of DC labels (\nmTPMac, \nmTPMacv; SAA cannot be trained on AC labels).}"
     if no_optimum:
-        note[i] = note[i].rstrip()[:-1] + r" $^\dagger$No candidate meets this limit on the reference, so returning no plan (blue) is the correct outcome.}"
+        i = next(n for n, l in enumerate(note) if l.rstrip().endswith("all infeasible.}"))
+        note[i] = note[i].rstrip()[:-1] + r" $^\dagger$No candidate meets this limit on the reference (the lowest estimate is 1.7\%), so no method can return a feasible plan.}"
     lines += note
     return HEADER.format(src="paper/assets/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
+
+
+TAB_AC_HEAD = ['\\begin{table}[!t]', '    \\centering', '    \\caption{Share of Trials Returning an AC-Feasible Plan, Pooled over $K$}', '    \\label{tab:ac_scored}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{4pt}', '    \\begin{tabular*}{\\columnwidth}{@{\\extracolsep{\\fill}}l*{6}{r}@{}}', '    \\toprule', '    & \\multicolumn{3}{c}{\\nmGarver} & \\multicolumn{3}{c}{\\nmRTS}\\\\', '    \\cmidrule(lr){2-4}\\cmidrule(l){5-7}', '    $\\varepsilon$ & 0.01 & 0.05 & 0.10 & 0.01 & 0.05 & 0.10\\\\', '    \\midrule']
+TAB_AC_NOTE = ['    \\bottomrule', '    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\columnwidth}{\\scriptsize Share of trials whose plan meets the AC reference criterion (TPM: 210 trials, SAA: 135). \\nmTPMdc, \\nmTPMdcv, \\nmSAAdc, \\nmSAAdcv: the DC plans of \\autoref{tab:combined_main_results}, scored under AC. \\nmTPMac, \\nmTPMacv: the TPM trained on AC labels; SAA cannot be. $^\\dagger$No candidate meets this limit on the AC reference, so no plan can count as feasible, whether it was chosen with DC or AC.}', '\\end{table}']
+
+
+def tab_ac_scored(ac):
+    """Share of trials with an AC-feasible plan, pooled over K, for the six AC methods in Garver and RTS-24 (layout by
+    Mohannad, 12 Nov); dagger where no plan meets the limit on the AC reference."""
+    rows = []
+    for group in (("tpm-dc", "tpm-dc-m", "saa-dc", "saa-c-dc"), ("tpm-ac", "tpm-ac-m")):
+        if rows:
+            rows.append(r"    \addlinespace[2pt]")
+        for m in group:
+            cells = []
+            for system in ("G", "R"):
+                for e in EPS:
+                    r = next(r for r in ac[system] if r["method"] == m and abs(num(r["eps"]) - float(e)) < 1e-9)
+                    none = all(num(x["feasible"]) == 0 for x in ac[system] if abs(num(x["eps"]) - float(e)) < 1e-9)  # no method can be AC-feasible
+                    cells.append(rf"{100 * num(r['feasible']):.0f}\%" + (r"$^\dagger$" if none else ""))
+            rows.append(rf"    \{dict((k, l) for k, _, l in AC_METHODS)[m][1:]} & " + " & ".join(cells) + r"\\")
+    return HEADER.format(src="paper/assets/data/garver_ac_pooled.csv and rts_ac_pooled.csv") + "\n".join(TAB_AC_HEAD + rows + TAB_AC_NOTE) + "\n"
 
 
 def tab_encoding(rows):
@@ -534,14 +570,14 @@ def tab_effort(rows):
         s = get(system, k, "saa_s")
         return f"{s:,.0f}".replace(",", r"{,}") + (r"$^\ast$" if get(system, k, "saa_at_limit") >= 0.5 else "")
 
-    lines = [r"\begin{tabular}{@{}lrrrrrr@{}}", r"\toprule",
+    lines = [r"\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}", r"\toprule",
              r" & Sim. & \multicolumn{2}{c}{TPM, $K=10^3$} & \multicolumn{3}{c}{SAA (s), $K=$}\\",
              r"\cmidrule(lr){3-4}\cmidrule(l){5-7}",
              r"System & (s) & Fit (s) & MILP (s) & 50 & 200 & $10^3$\\", r"\midrule"]
     for system, _, name in SYSTEMS:
         lines.append(rf"{SHORT[system]} & {SIM_S[system]:.2g} & {get(system, 1000, 'fit_s'):.0f} & {get(system, 1000, 'tpm_milp_s'):.0f}"
                      rf" & {t(system, 50)} & {t(system, 200)} & {t(system, 1000)}\\")
-    lines += [r"\bottomrule", r"\end{tabular}"]
+    lines += [r"\bottomrule", r"\end{tabular*}"]
     return HEADER.format(src="paper/assets/data/effort.csv") + "\n".join(lines) + "\n"
 
 
@@ -557,11 +593,13 @@ if __name__ == "__main__":
     open("paper/assets/fig_outcomes_four_categories.tex", "w").write(fig_feasible(pooled, margin, four=True))
     open("paper/assets/fig_garver_frontier.tex", "w").write(fig_garver_frontier(read(D + "garver_ac_plans.csv")))
     open("paper/assets/fig_garver_ac.tex", "w").write(fig_garver_ac(read(D + "garver_ac_plans.csv"), read(D + "garver_ac_pooled.csv")))
+    open("paper/assets/fig_garver_ac_bands.tex", "w").write(fig_garver_ac_bands(read(D + "garver_ac_plans.csv"), read(D + "garver_ac_bands.csv")))  # variant for comparison
     open("paper/assets/tab_decisions.tex", "w").write(tab_decisions(pooled, margin))
     by_k = read(D + "decision_summary.csv")
     no_optimum = {(r["system"], r["eps"]) for r in read(D + "decisions.csv") if r["optimum"] in ("", "nan")}  # no reference-feasible plan
     no_optimum = {(s_, e) for s_, e in no_optimum for e in [next(x for x in EPS if abs(float(x) - float(e)) < 1e-9)]}
-    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, {"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}, no_optimum))
+    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, no_optimum))
+    open("paper/assets/tab_ac_scored.tex", "w").write(tab_ac_scored({"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}))
     open("paper/assets/tab_gep_by_k.tex", "w").write(tab_by_k(by_k, "A", "feasible"))
     open("paper/assets/tab_garver_dc_by_k.tex", "w").write(tab_by_k(by_k, "G", "feasible"))
     open("paper/assets/tab_rts24_dc_by_k.tex", "w").write(tab_by_k(by_k, "R", "no_plan"))
