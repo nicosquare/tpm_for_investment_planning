@@ -125,7 +125,7 @@ def fig_feasible(rows, margin_systems, four=False):
            r" ytick={0,0.25,0.5,0.75,1}, yticklabels={0,,0.5,,1}, title style={font=\footnotesize, yshift=-4pt}, ylabel style={align=center, font=\scriptsize}]"]
     for i, (system, _, name) in enumerate(SYSTEMS):
         for j, eps in enumerate(EPS):
-            opts = [rf"title={{$\varepsilon={float(eps):.2f}$}}"] if i == 0 else []
+            opts = [rf"title={{$\varepsilon={100 * float(eps):g}\%$}}"] if i == 0 else []
             if j == 0:
                 opts.append(rf"ylabel={{{ROW_LABEL[system]}}}")
             if i == 0 and j == 0:
@@ -325,7 +325,7 @@ def fig_gep_grid(rows):
            r"          inner sep=0pt, minimum size=2\pgfplotmarksize,",
            r"          draw=none, fill] {};%",
            r"}",
-           r"\begin{axis}[width=\columnwidth-1.1cm, height=0.551\columnwidth, scale only axis=false, enlargelimits=false,"
+           r"\begin{axis}[width=\columnwidth-1.3cm, height=0.551\columnwidth, scale only axis=false, enlargelimits=false,"
            rf" xmin=-0.5, xmax={n_x - 0.5}, ymin=-0.5, ymax={n_y - 0.5}, axis on top, grid=major,",
            r"major grid style={draw=black!15, line width=0.2pt},"
            rf"xtick={{0,2,...,{n_x - 1}}}, xticklabels={{{','.join(str(v) for v in pvs[::2])}}},"
@@ -336,8 +336,8 @@ def fig_gep_grid(rows):
            r" /tikz/every even column/.append style={column sep=3mm}},"
            r" colormap={risk}{color=(riskLight) color=(riskMid) color=(riskDark)},"
            rf" point meta min=-3, point meta max={math.log10(top):.4f},"
-           rf" colorbar, colorbar style={{width=2.2mm, ytick={{-3,-2,-1,{math.log10(top):.4f}}}, yticklabels={{$\le 10^{{-3}}$,$10^{{-2}}$,$10^{{-1}}$,$\ge {top}$}},"
-           r" yticklabel style={font=\footnotesize}, ylabel={Inadequacy probability}, ylabel style={font=\footnotesize, yshift=10pt}}]",
+           rf" colorbar, colorbar style={{width=2.2mm, ytick={{-3,-2,-1,{math.log10(top):.4f}}}, yticklabels={{$\le {100 * floor:g}$,$1$,$10$,$\ge {100 * top:g}$}},"
+           r" yticklabel style={font=\footnotesize}, ylabel={Inadequacy probability (\%)}, ylabel style={font=\footnotesize, yshift=4pt}}]",
            rf"\addplot[matrix plot*, mesh/cols={n_x}, point meta=explicit, shader=flat corner, forget plot] coordinates {{{cells}}};"]
     for eps in EPS_GRID:
         ok = {k: p[k] <= eps for k in p}
@@ -358,7 +358,7 @@ def fig_gep_grid(rows):
         out += [r"\addplot[only marks, mark=borderlessstar, mark size=3.8pt,",
                 rf"    mark options={{fill={GRID_COLOR[eps][0]}, draw=none}}]",
                 rf"    coordinates {{({j},{i})}};",
-                rf"\addlegendentry{{$\varepsilon={eps:.2f}$}}"]
+                rf"\addlegendentry{{$\varepsilon={100 * eps:g}\%$}}"]
     out += [r"\end{axis}",
             r"\coordinate (solarFigureNW) at (current bounding box.north west);",
             r"\coordinate (solarFigureSE) at (current bounding box.south east);",
@@ -382,8 +382,8 @@ def tab_decisions(pooled, margin_systems):
     """Pooled over K in {10, ..., 1,000}: share of trials returning a feasible plan, all other outcomes, and the median
     premium of the feasible plans. RTS-24 has no feasible plan at eps 0.01, so it has no premium there."""
     lines = [r"\begin{tabular}{@{}llr*{3}{rrr}@{}}", r"\toprule",
-             r"& & & \multicolumn{3}{c}{$\varepsilon=0.01$}", r"    & \multicolumn{3}{c}{$\varepsilon=0.05$}",
-             r"    & \multicolumn{3}{c}{$\varepsilon=0.10$}\\",
+             r"& & & \multicolumn{3}{c}{$\varepsilon=1\%$}", r"    & \multicolumn{3}{c}{$\varepsilon=5\%$}",
+             r"    & \multicolumn{3}{c}{$\varepsilon=10\%$}\\",
              r"\cmidrule(lr){4-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}",
              r"System & Method & Trials", r"& Feasible & Other & Extra cost", r"& Feasible & Other & Extra cost",
              r"& Feasible & Other & Extra cost\\", r"\midrule"]
@@ -424,7 +424,7 @@ def zero_cell(r):
     return "timelimit" if r["method"].startswith("saa") else "noplan"
 
 
-TAB_COMBINED_HEAD = ['\\begin{table*}[!t]', '    \\centering', '    \\caption{Trial Outcomes by Training Sample Size and Inadequacy Limit, with Feasible Shares and Median Extra Investment Costs}', '    \\label{tab:combined_main_results}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{2.5pt}', '    \\renewcommand{\\arraystretch}{0.92}', '    \\definecolor{timelimit}{HTML}{F6DE8D}% gold: no plan, every SAA solve at the one-hour limit', '    \\definecolor{wrongplan}{HTML}{F8D7D7}% rose: plans returned, all infeasible', '    \\definecolor{noplan}{HTML}{CFE2F3}% blue: no plan returned in any trial, without a time-out', '    \\newcommand{\\TL}{\\cellcolor{timelimit}0/5}', '    \\newcommand{\\TLlast}{\\multicolumn{1}{>{\\columncolor{timelimit}[\\tabcolsep][0pt]}c@{}}{0/5}}% last column: no overhang past the rule', '    \\begin{tabular*}{\\textwidth}{@{\\extracolsep{\\fill}}l*{12}{c}@{}}', '    \\toprule', '    & \\multicolumn{4}{c}{$\\varepsilon=0.01$} & \\multicolumn{4}{c}{$\\varepsilon=0.05$} & \\multicolumn{4}{c}{$\\varepsilon=0.10$}\\\\', '    \\cmidrule(lr){2-5}\\cmidrule(lr){6-9}\\cmidrule(lr){10-13}', '    $K$ & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv\\\\', '    \\midrule']
+TAB_COMBINED_HEAD = ['\\begin{table*}[!t]', '    \\centering', '    \\caption{Trial Outcomes by Training Sample Size and Inadequacy Limit, with Feasible Shares and Median Extra Investment Costs}', '    \\label{tab:combined_main_results}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{2.5pt}', '    \\renewcommand{\\arraystretch}{0.92}', '    \\definecolor{timelimit}{HTML}{F6DE8D}% gold: no plan, every SAA solve at the one-hour limit', '    \\definecolor{wrongplan}{HTML}{F8D7D7}% rose: plans returned, all infeasible', '    \\definecolor{noplan}{HTML}{CFE2F3}% blue: no plan returned in any trial, without a time-out', '    \\newcommand{\\TL}{\\cellcolor{timelimit}0/5}', '    \\newcommand{\\TLlast}{\\multicolumn{1}{>{\\columncolor{timelimit}[\\tabcolsep][0pt]}c@{}}{0/5}}% last column: no overhang past the rule', '    \\begin{tabular*}{\\textwidth}{@{\\extracolsep{\\fill}}l*{12}{c}@{}}', '    \\toprule', '    & \\multicolumn{4}{c}{$\\varepsilon=1\\%$} & \\multicolumn{4}{c}{$\\varepsilon=5\\%$} & \\multicolumn{4}{c}{$\\varepsilon=10\\%$}\\\\', '    \\cmidrule(lr){2-5}\\cmidrule(lr){6-9}\\cmidrule(lr){10-13}', '    $K$ & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv\\\\', '    \\midrule']
 TAB_COMBINED_NOTE = ['    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\textwidth}{\\scriptsize\\raggedright', '    Fractions: trials returning a feasible plan / all trials. Feasible share: the same over all $K$ (the SAA methods run five trials instead of 30 from $K=200$, so their shares weigh small $K$ more). Median extra cost: median percentage above the cheapest reference-feasible plan over the feasible trials; a dash means none. No plan returned: {\\setlength{\\fboxsep}{0.8pt}\\colorbox{timelimit}{\\phantom{0/5}}} every SAA solve reached the one-hour limit; {\\setlength{\\fboxsep}{0.8pt}\\colorbox{noplan}{\\phantom{0/5}}} the method found none that meets the limit. {\\setlength{\\fboxsep}{0.8pt}\\colorbox{wrongplan}{\\phantom{0/5}}}: plans returned, but all infeasible.}', '\\end{table*}']
 
 
@@ -469,7 +469,7 @@ def tab_combined(summary, pooled, no_optimum=frozenset()):
     return HEADER.format(src="paper/assets/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
-TAB_AC_HEAD = ['\\begin{table}[!t]', '    \\centering', '    \\caption{Share of Trials Returning an AC-Feasible Plan, Pooled over $K$}', '    \\label{tab:ac_scored}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{4pt}', '    \\begin{tabular*}{\\columnwidth}{@{\\extracolsep{\\fill}}l*{6}{r}@{}}', '    \\toprule', '    & \\multicolumn{3}{c}{\\nmGarver} & \\multicolumn{3}{c}{\\nmRTS}\\\\', '    \\cmidrule(lr){2-4}\\cmidrule(l){5-7}', '    $\\varepsilon$ & 0.01 & 0.05 & 0.10 & 0.01 & 0.05 & 0.10\\\\', '    \\midrule']
+TAB_AC_HEAD = ['\\begin{table}[!t]', '    \\centering', '    \\caption{Share of Trials Returning an AC-Feasible Plan, Pooled over $K$}', '    \\label{tab:ac_scored}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{4pt}', '    \\begin{tabular*}{\\columnwidth}{@{\\extracolsep{\\fill}}l*{6}{r}@{}}', '    \\toprule', '    & \\multicolumn{3}{c}{\\nmGarver} & \\multicolumn{3}{c}{\\nmRTS}\\\\', '    \\cmidrule(lr){2-4}\\cmidrule(l){5-7}', '    $\\varepsilon$ & 1\\% & 5\\% & 10\\% & 1\\% & 5\\% & 10\\%\\\\', '    \\midrule']
 TAB_AC_NOTE = ['    \\bottomrule', '    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\columnwidth}{\\scriptsize Share of trials whose plan meets the AC reference criterion (TPM: 210 trials, SAA: 135). \\nmTPMdc, \\nmTPMdcv, \\nmSAAdc, \\nmSAAdcv: the DC plans of \\autoref{tab:combined_main_results}, scored under AC. \\nmTPMac, \\nmTPMacv: the TPM trained on AC labels; SAA cannot be. $^\\dagger$No candidate meets this limit on the AC reference, so no plan can count as feasible, whether it was chosen with DC or AC.}', '\\end{table}']
 
 
@@ -508,7 +508,7 @@ def tab_ac(garver, rts):
     labels = {"tpm-ac": r"\nmTPMac", "tpm-ac-m": r"\nmTPMacv", "tpm-dc": r"\nmTPMdc", "tpm-dc-m": r"\nmTPMdcv", "saa-dc": r"\nmSAAdc", "saa-c-dc": r"\nmSAAdcv"}
     methods = tuple(labels)
     lines = [r"\begin{tabular}{@{}llr" + "rrr" * 2 + "@{}}", r"\toprule",
-             r" & & & \multicolumn{3}{c}{$\varepsilon=0.05$} & \multicolumn{3}{c}{$\varepsilon=0.10$}\\",
+             r" & & & \multicolumn{3}{c}{$\varepsilon=5\%$} & \multicolumn{3}{c}{$\varepsilon=10\%$}\\",
              r"\cmidrule(lr){4-6}\cmidrule(l){7-9}", r"System & Method & $n$ & Feas. & Und. & None & Feas. & Und. & None\\", r"\midrule"]
     for rows, name, methods in ((garver, r"\nmCaseG", methods), (rts, r"\nmCaseR", methods)):
         for i, m in enumerate(methods):
@@ -528,7 +528,7 @@ def tab_by_k(rows, system, first_column):
     """Trials per K, method and eps: feasible plans, or at eps 0.01 in RTS-24 (no feasible plan exists) no plan returned."""
     sizes = sorted({int(r["K"]) for r in rows if MIN_K <= int(r["K"]) <= MAX_K})
     head = " & ".join(r"\%s" % m for _, _, m in METHODS)
-    titles = {"0.01": ("0.01", r"No plan returned", "noPlanHeader"), "0.05": ("0.05", r"Feasible plan returned", "feasibleHeader"), "0.1": ("0.10", r"Feasible plan returned", "feasibleHeader")}
+    titles = {"0.01": (r"1\%", r"No plan returned", "noPlanHeader"), "0.05": (r"5\%", r"Feasible plan returned", "feasibleHeader"), "0.1": (r"10\%", r"Feasible plan returned", "feasibleHeader")}
     if first_column == "feasible":
         groups = " ".join(rf"& \multicolumn{{4}}{{c}}{{$\varepsilon={titles[e][0]}$}}" for e in EPS)
     else:
@@ -562,18 +562,20 @@ SIM_S = {"A": DC_SIM["solar_storage"]["seconds_per_scenario"], "G": DC_SIM["garv
          "R": json.load(open("data/case_b/rts24-864/simulation_timing.json"))["seconds_per_scenario"]}  # experiments/rts24/time_simulation.py
 
 
-def tab_effort(rows):
+def tab_effort(rows, scaling):
+    budget = {(CASE_LABEL[r["case"]], int(r["K"])): num(r["seconds_median"]) >= 3600 for r in scaling if r["method"] == "SAA"}
+
     def get(system, k, col):
         return num(next(r for r in rows if r["system"] == system and int(r["K"]) == k)[col])
 
     def t(system, k):
         s = get(system, k, "saa_s")
-        return f"{s:,.0f}".replace(",", r"{,}") + (r"$^\ast$" if get(system, k, "saa_at_limit") >= 0.5 else "")
+        return f"{s:,.0f}".replace(",", r"{,}") + (r"$^\ast$" if budget[system, k] else "")
 
     lines = [r"\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}", r"\toprule",
-             r" & Sim. & \multicolumn{2}{c}{TPM, $K=10^3$} & \multicolumn{3}{c}{SAA (s), $K=$}\\",
+             r"& Sim.", r"& \multicolumn{2}{c}{TPM ($K=1{,}000$)}", r"& \multicolumn{3}{c}{SAA (s)}\\",
              r"\cmidrule(lr){3-4}\cmidrule(l){5-7}",
-             r"System & (s) & Fit (s) & MILP (s) & 50 & 200 & $10^3$\\", r"\midrule"]
+             r"System & (s) & Fit (s) & MILP (s)", r"& $K=50$ & $K=200$ & $K=1{,}000$\\", r"\midrule"]
     for system, _, name in SYSTEMS:
         lines.append(rf"{SHORT[system]} & {SIM_S[system]:.2g} & {get(system, 1000, 'fit_s'):.0f} & {get(system, 1000, 'tpm_milp_s'):.0f}"
                      rf" & {t(system, 50)} & {t(system, 200)} & {t(system, 1000)}\\")
@@ -605,5 +607,5 @@ if __name__ == "__main__":
     open("paper/assets/tab_rts24_dc_by_k.tex", "w").write(tab_by_k(by_k, "R", "no_plan"))
     open("paper/assets/tab_encoding.tex", "w").write(tab_encoding(read(D + "encoding.csv")))
     open("paper/assets/tab_ac.tex", "w").write(tab_ac(read(D + "garver_ac_pooled.csv"), read(D + "rts_ac_pooled.csv")))
-    open("paper/assets/tab_effort.tex", "w").write(tab_effort(read(D + "effort.csv")))
+    open("paper/assets/tab_effort.tex", "w").write(tab_effort(read(D + "effort.csv"), scaling))
     open("paper/assets/fig_gep_grid.tex", "w").write(fig_gep_grid(read("data/studies/reference_summary.csv")))
