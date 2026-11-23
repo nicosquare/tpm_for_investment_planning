@@ -50,6 +50,49 @@ One protocol for the three test systems. AC items apply to the two transmission 
 | RTS-24 | SAA and conservative SAA from 10 to 30 trials at K <= 100; AC validation labels (about 2,000 days, cluster) and TPM-AC margin MILPs; reference extensions for new plans |
 | All | re-time every solve under the protocol (ciai); notebooks, notes sections 1-6 and the paper tables from the final outputs |
 
+### 0.0c Completion tracker (updated 6 Nov, 14:10)
+
+Legend: ✅ done · 🔄 in progress · ⬜ pending. Protocol: TPM 30 trials at every K; SAA and conservative SAA 30 up to
+K = 100 and 5 from K = 200. Surplus trials of earlier runs (e.g. Case A SAA trials 5-29 at K >= 200) stay in the data
+and are not used.
+
+| Campaign | Method | K = 10 | K = 20 | K = 50 | K = 100 | K = 200 | K = 500 | K = 1,000 |
+|---|---|---|---|---|---|---|---|---|
+| **Case A** | TPM | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ |
+| | TPM with margin | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ |
+| | SAA | 30 🔄¹ | 30 🔄¹ | 30 ✅ | 30 ✅ | 5 ✅ | 5 ✅ | 5 ✅ |
+| | conservative SAA | 30 🔄¹ | 30 🔄¹ | 10 ✅ + 20 🔄¹ | 10 ✅ + 20 🔄¹ | 5 ✅ | 5 ✅ | 5 ✅ |
+| **Garver DC** | TPM, TPM with margin | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ |
+| | SAA, conservative SAA | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 5 ✅ | 5 ✅ | 5 ✅ |
+| **Garver AC** | TPM-AC | 30 🔄² | 30 🔄² | 30 🔄² | 30 🔄² | 30 🔄² | 30 🔄² | 30 🔄² |
+| | TPM-AC with margin | 30 ⬜³ | 30 ⬜³ | 30 ⬜³ | 30 ⬜³ | 30 ⬜³ | 30 ⬜³ | 30 ⬜³ |
+| | TPM-DC | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ⬜⁴ |
+| | SAA-DC | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 5 ✅ | 5 ✅ | 5 ⬜⁴ |
+| | conservative SAA-DC | 30 ⬜⁴ | 30 ⬜⁴ | 30 ⬜⁴ | 30 ⬜⁴ | 5 ⬜⁴ | 5 ⬜⁴ | 5 ⬜⁴ |
+| **RTS-24 DC** | TPM, TPM with margin | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ |
+| | SAA, conservative SAA | 10 ✅ + 20 🔄¹ | 10 ✅ + 20 🔄¹ | 10 ✅ + 20 🔄¹ | 10 ✅ + 20 🔄¹ | 5 ✅ | 5 ✅ | 5 ✅ |
+| **RTS-24 AC** | TPM-AC, TPM-DC | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ | 30 ✅ |
+| | TPM-AC with margin | 30 🔄⁵ | 30 🔄⁵ | 30 🔄⁵ | 30 🔄⁵ | 30 🔄⁵ | 30 🔄⁵ | 30 🔄⁵ |
+| | SAA-DC, conservative SAA-DC | 10 ✅ + 20 🔄¹ | 10 ✅ + 20 🔄¹ | 10 ✅ + 20 🔄¹ | 10 ✅ + 20 🔄¹ | 5 ✅ | 5 ✅ | 5 ✅ |
+
+1. New SAA solves, produced by the protocol re-time (ciai cn-15, `experiments/retime/retime.py`), then scored.
+2. Garver AC training labels on every DC trial scenario (srv-01, `experiments/garver_ac/labels.py`); then the refit
+   (210 fits) and MILPs at eps 0.01-0.10 in steps of 0.01 (0.09 added 6 Nov).
+3. Needs Garver AC validation labels (about 2,000 days), after the training labels.
+4. Scoring only, on the AC reference (K = 1,000 is new under AC).
+5. RTS-24 AC validation labels, 1,900 new days (ciai cn-16); then 840 margin MILPs and scoring.
+
+| | Case A | Garver DC | Garver AC | RTS-24 DC | RTS-24 AC |
+|---|---|---|---|---|---|
+| eps 0.01 / 0.05 / 0.10 | ✅ | ✅ | ✅ (+ sweep 0.01-0.10) | ✅ | ✅ |
+| Same scenarios across methods (and DC / AC) | ✅ | ✅ | 🔄² | ✅ | ✅ |
+| TPM model (C = 128, w per the rule) | ✅ w = 0 | ✅ w = 0 | 🔄² w = 0 | ✅ w = 10 | ✅ w = 10 |
+| Reference and verdict rules | ✅ (margin optimum: code fix ⬜, same optima) | ✅ | ⬜ extensions for new plans; optimum on the interval rule | ✅ | ⬜ extensions for new plans |
+| Re-time (3,600 s, 8 threads, one thread per physical core) | 🔄 (K = 10, 20 at the next restart ⬜) | 🔄 | ⬜ after the refit | 🔄 | 🔄 (margin levels ⬜) |
+| Paired McNemar tests | ⬜ | ⬜ | ⬜ | ✅ (to update) | ✅ (to update) |
+| Group cuts kept or dropped (no-cuts assessment) | 🔄 | 🔄 | ⬜ | 🔄 | 🔄 |
+| Notebook, notes, paper tables | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
+
 ### 0.1 The problem
 
 Choose the cheapest investment $x$ whose probability of a shortfall day is at most $\varepsilon$:
