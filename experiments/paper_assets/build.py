@@ -211,76 +211,71 @@ AC_METHODS = (("tpm-ac", "tpm", r"\nmTPMac"), ("tpm-dc", "tpmdc", r"\nmTPMdc"), 
               ("tpm-ac-m", "tpmmargin", r"\nmTPMacv"), ("tpm-dc-m", "tpmdc, mark=square", r"\nmTPMdcv"), ("saa-c-dc", "saacons", r"\nmSAAdcv"))
 
 
-def garver_window(plans):
-    """Shading: the eps window where the cheapest AC-feasible and DC-feasible Garver plans differ."""
-    grid = [round(0.01 + 0.0005 * n, 4) for n in range(191)]  # from the smallest eps evaluated; none is AC-feasible below
-
-    def optimum(col, eps):
-        return min(num(r["cost"]) for r in plans if num(r[col]) <= eps)
-
-    dc, ac = [optimum("dc_hi", e) for e in grid], [optimum("ac_hi", e) for e in grid]
-    differ = [e for e, a, b in zip(grid, dc, ac) if a != b]
-    lo, hi = min(differ), max(differ) + 0.0005
-    assert all(lo <= e < hi for e in differ), "the DC and AC optima differ on more than one window of eps"
-    return rf"\fill[gray!18] (axis cs:{lo:.4f},\pgfkeysvalueof{{/pgfplots/ymin}}) rectangle (axis cs:{hi:.4f},\pgfkeysvalueof{{/pgfplots/ymax}});"
+def garver_ac_outcome(r):
+    """Outcome of one Garver AC decision: AC-feasible at the AC optimum cost, AC-feasible but costlier, not AC-feasible
+    (infeasible or undetermined verdict), or no plan."""
+    if r["verdict"] == "no plan":
+        return "none"
+    if r["verdict"] != "feasible":
+        return "inf"
+    return "opt" if num(r["premium"]) <= 1e-9 else "over"
 
 
-def ac_curves(rows, legend=True):
-    """One curve per AC method: a line where the method has the eps sweep, markers where it has three levels only."""
-    out = []
-    for method, style, label in AC_METHODS:
-        pts = sorted((r for r in rows if r["method"] == method), key=lambda r: num(r["eps"]))
-        coords = " ".join(f"({num(r['eps']):g},{num(r['feasible']):.3f})" for r in pts)
-        extra = ", only marks" if len(pts) <= 3 else ""
-        out.append(rf"\addplot[{style}{extra}, mark size=1.4pt] coordinates {{{coords}}};" + (rf" \addlegendentry{{{label}}}" if legend else ""))
-    return out
+def fig_garver_ac_outcomes(decisions):
+    """Fig. 5 (agreed 23 Nov): outcome shares under AC per limit, one column, rows K, columns method family; each eps slot
+    holds the plain method (left, light) and its validated version (right, full colour), stacked bottom to top."""
+    outcomes = (("opt", "pTeal", "Least cost"), ("over", "outOver", "Costlier"), ("inf", "pRed", "Infeasible"), ("none", "outNone", "No plan"))
+    families = ((r"\nmTPMac", "tpm-ac", "tpm-ac-m"), (r"\nmTPMdc", "tpm-dc", "tpm-dc-m"), (r"\nmSAAdc", "saa-dc", "saa-c-dc"))
+    sizes = (20, 100, 200, 1000)
+    counts = {}
+    for r in decisions:
+        key = (r["method"], int(r["days"]), round(float(r["eps"]), 4))
+        counts.setdefault(key, {o: 0 for o, _, _ in outcomes})[garver_ac_outcome(r)] += 1
+    levels = sorted({e for _, _, e in counts})
 
+    def bars(method, k, left):
+        out = []
+        for e in levels:
+            c = counts[(method, k, e)]
+            n = sum(c.values())
+            x0, y = (e - 0.005 if left else e), 0.0  # the pair fills the slot: no gaps
+            for o, colour, _ in outcomes:
+                h = c[o] / n
+                if h > 0:
+                    tint = f"{colour}!45!white" if left else colour
+                    out.append(rf"\fill[{tint}] (axis cs:{x0:.4f},{y:.4f}) rectangle (axis cs:{x0 + 0.005:.4f},{y + h:.4f});")
+                y += h
+        return out
 
-def fig_garver_ac(plans, pooled):
-    """Garver under AC against eps: the share of decisions feasible under AC, pooled over K. Shaded: eps where the DC and
-    AC optimal plans differ."""
-    shade = garver_window(plans)
-    out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
-           r"\begin{axis}[paperaxis, name=garverFeas, scale only axis, width=\columnwidth-3.34cm, xmin=0.005, xmax=0.105,"
-           r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={1,2,3,4,5,6,7,8,9,10},"
-           r" height=0.35\columnwidth, ymin=-0.04, ymax=1.04, xlabel={Allowed inadequacy probability $\varepsilon$ (\%)},"
-           r" ylabel={AC-feasible trials (\%)}, ytick={0,0.25,0.5,0.75,1}, yticklabels={0,25,50,75,100},"
-           r" xlabel style={name=garverFeasXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.16)}, anchor=north},"
-           r" ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south},"
-           r" legend columns=1, legend cell align=left, legend style={at={(1.03,1)}, anchor=north west, name=garverFeasLegend}]",
-           shade]
-    out += ac_curves(pooled)
-    out += [r"\end{axis}",
-            r"\coordinate (garverFeasBottom) at (garverFeasXLabel.south);",
-            r"\pgfresetboundingbox",
-            r"\path[use as bounding box]",
-            r"    ([xshift=-1cm]garverFeas.south west |- garverFeasBottom)",
-            r"    rectangle ([yshift=0.1cm]garverFeasLegend.east |- garverFeas.north);",
+    out = [r"\colorlet{outOver}{pSky!85!pNavy}\colorlet{outNone}{black!45}%", r"\begin{tikzpicture}",
+           r"\begin{groupplot}[group style={group size=3 by 4, horizontal sep=4pt, vertical sep=4pt, xticklabels at=edge bottom, yticklabels at=edge left},"
+           r" paperaxis, scale only axis, width=(\columnwidth-1.55cm-8pt)/3, height=0.2\columnwidth, xmin=0.005, xmax=0.105,"
+           r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={1,,3,,5,,7,,9,}, xmajorgrids=false, ymajorgrids=false,"
+           r" ymin=0, ymax=1, ytick={0,0.5,1}, yticklabels={,50,100}, tick label style={font=\scriptsize}, title style={font=\scriptsize, yshift=-5pt}, axis on top]"]
+    for i, k in enumerate(sizes):
+        for j, (label, plain, plus) in enumerate(families):
+            opts = []
+            if i == 0:
+                opts.append(rf"title={{{label}}}")
+            if j == 0:
+                klabel = f"{k:,}".replace(",", "{,}")
+                opts.append(rf"ylabel={{$K={klabel}$}}, ylabel style={{font=\scriptsize}}")
+                if i == len(sizes) - 1:
+                    opts.append(r"yticklabels={0,50,100}")
+            if i == 0 and j == 0:
+                opts.append(r"legend to name=outLegend, legend columns=-1, legend style={font=\scriptsize, draw=none,"
+                            r" /tikz/every even column/.append style={column sep=6pt}}")
+            out.append(rf"\nextgroupplot[{', '.join(opts)}]")
+            if i == 0 and j == 0:
+                for _, colour, name in outcomes:
+                    out += [rf"\addlegendimage{{area legend, draw=none, fill={colour}}}", rf"\addlegendentry{{{name}}}"]
+            out += bars(plain, k, True) + bars(plus, k, False)
+    out += [r"\end{groupplot}",
+            r"\node[anchor=south] at ([yshift=10pt]$(group c1r1.north west)!0.5!(group c3r1.north east)$) {\pgfplotslegendfromname{outLegend}};",
+            r"\node[anchor=north, font=\footnotesize] at ([yshift=-0.42cm]$(group c1r4.south west)!0.5!(group c3r4.south east)$) {Allowed inadequacy probability $\varepsilon$ (\%)};",
+            r"\node[rotate=90, anchor=south, font=\footnotesize] at ([xshift=-1.0cm]$(group c1r1.north west)!0.5!(group c1r4.south west)$) {Share of trials (\%)};",
             r"\end{tikzpicture}%", ""]
-    return HEADER.format(src="paper/assets/data/garver_ac_plans.csv and garver_ac_pooled.csv") + "\n".join(out) + "\n"
-
-
-def fig_garver_ac_bands(plans, bands):
-    """As fig_garver_ac, pooled within two bands of K instead of over all K: K <= 100 (top; TPM and SAA 30 trials per K)
-    and K >= 200 (bottom; SAA 5 trials per K), so the small- and large-data regimes are not mixed in one point."""
-    shade = garver_window(plans)
-    common = (r"paperaxis, scale only axis, width=\columnwidth-3.34cm, height=0.27\columnwidth, xmin=0.005, xmax=0.105,"
-              r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, ymin=-0.04, ymax=1.04, ytick={0,0.25,0.5,0.75,1},"
-              r" yticklabels={0,25,50,75,100}, ylabel style={at={(axis description cs:-0.08,0.5)}, anchor=south}")
-    out = [r"\begin{tikzpicture}[baseline=(current bounding box.south)]",
-           r"\begin{axis}[" + common + r", name=bandSmall, xticklabels={}, ylabel={AC-feasible trials (\%)},"
-           r" legend columns=1, legend cell align=left, legend style={at={(1.03,1)}, anchor=north west, name=bandLegend}]", shade]
-    out += ac_curves([r for r in bands if r["band"] == "small"])
-    out += [r"\node[anchor=north west, font=\scriptsize, fill=white, inner sep=1.5pt] at (rel axis cs:0.01,0.99) {$K\le 100$};", r"\end{axis}",
-            r"\begin{axis}[" + common + r", name=bandLarge, at={(bandSmall.south)}, anchor=north, yshift=-6pt, xticklabels={1,2,3,4,5,6,7,8,9,10},"
-            r" ylabel={AC-feasible trials (\%)}, xlabel={Allowed inadequacy probability $\varepsilon$ (\%)},"
-            r" xlabel style={name=bandXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.2)}, anchor=north}]", shade]
-    out += ac_curves([r for r in bands if r["band"] == "large"], legend=False)
-    out += [r"\node[anchor=north west, font=\scriptsize, fill=white, inner sep=1.5pt] at (rel axis cs:0.01,0.99) {$K\ge 200$};", r"\end{axis}",
-            r"\pgfresetboundingbox",
-            r"\path[use as bounding box] ([xshift=-1cm]bandLarge.south west |- bandXLabel.south) rectangle ([yshift=0.1cm]bandLegend.east |- bandSmall.north);",
-            r"\end{tikzpicture}%", ""]
-    return HEADER.format(src="paper/assets/data/garver_ac_plans.csv and garver_ac_bands.csv") + "\n".join(out) + "\n"
+    return HEADER.format(src="paper/assets/data/garver_ac_decisions.csv") + "\n".join(out) + "\n"
 
 
 def chain(segments):
@@ -594,8 +589,7 @@ if __name__ == "__main__":
     open("paper/assets/fig_feasible.tex", "w").write(fig_feasible(pooled, margin))
     open("paper/assets/fig_outcomes_four_categories.tex", "w").write(fig_feasible(pooled, margin, four=True))
     open("paper/assets/fig_garver_frontier.tex", "w").write(fig_garver_frontier(read(D + "garver_ac_plans.csv")))
-    open("paper/assets/fig_garver_ac.tex", "w").write(fig_garver_ac(read(D + "garver_ac_plans.csv"), read(D + "garver_ac_pooled.csv")))
-    open("paper/assets/fig_garver_ac_bands.tex", "w").write(fig_garver_ac_bands(read(D + "garver_ac_plans.csv"), read(D + "garver_ac_bands.csv")))  # variant for comparison
+    open("paper/assets/fig_garver_ac_outcomes.tex", "w").write(fig_garver_ac_outcomes(read(D + "garver_ac_decisions.csv")))  # Fig. 5
     open("paper/assets/tab_decisions.tex", "w").write(tab_decisions(pooled, margin))
     by_k = read(D + "decision_summary.csv")
     no_optimum = {(r["system"], r["eps"]) for r in read(D + "decisions.csv") if r["optimum"] in ("", "nan")}  # no reference-feasible plan

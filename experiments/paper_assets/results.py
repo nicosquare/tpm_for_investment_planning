@@ -249,6 +249,11 @@ def rts_ac():
     return s
 
 
+def in_eps(path):
+    """A solve file at one of the reported levels (the Garver files also hold the every-percent sweep of Fig. 5)."""
+    return any(path.endswith(f"-eps{e:g}.json") for e in EPS)
+
+
 def effort():
     """Median times per solve from the frozen solve files; simulation from the measured rates (see the summary note)."""
     rows = []
@@ -256,8 +261,8 @@ def effort():
         for k in GRID:
             fit = [json.load(open(f))["fit_seconds"] for f in glob.glob(str(tpm_dir / f"days-{k}/trial-*/fit.json"))]
             milp = [(lambda d: d["solve_seconds"] + d.get("compile_seconds", 0))(json.load(open(f)))
-                    for f in glob.glob(str(tpm_dir / f"days-{k}/trial-*/milp-eps*.json"))]
-            saa = [json.load(open(f)) for t in range(30 if k <= 100 else 5) for f in glob.glob(str(saa_dir / f"days-{k}/trial-{t}/saa-eps*.json"))]
+                    for f in glob.glob(str(tpm_dir / f"days-{k}/trial-*/milp-eps*.json")) if in_eps(f)]
+            saa = [json.load(open(f)) for t in range(30 if k <= 100 else 5) for f in glob.glob(str(saa_dir / f"days-{k}/trial-{t}/saa-eps*.json")) if in_eps(f)]
             rows.append(dict(system=system, K=k, fit_s=np.median(fit), tpm_milp_s=np.median(milp), tpm_milp_max_s=max(milp),
                              saa_s=np.median([d.get("build_seconds", 0) + d["solve_seconds"] for d in saa]),
                              saa_at_limit=np.mean([d["status"] == 9 for d in saa]), saa_solves=len(saa), tpm_solves=len(milp)))
@@ -282,9 +287,6 @@ if __name__ == "__main__":
         summarize(frame).to_csv(OUT / f"{name}_summary.csv", index=False)
         pooled = summarize(frame[frame.K.isin(GRID)], by=("system", "method", "eps"))
         pooled.to_csv(OUT / f"{name}_pooled.csv", index=False)
-        if name == "garver_ac":  # Fig. 5 variant: pooled within K <= 100 and K >= 200 instead of over all K
-            bands = frame[frame.K.isin(GRID)].assign(band=np.where(frame.K <= 100, "small", "large"))
-            summarize(bands, by=("system", "band", "method", "eps")).to_csv(OUT / "garver_ac_bands.csv", index=False)
         print(pooled.round(3).to_string())
         pairs = (("tpm-ac", "tpm-dc"), ("tpm-ac", "saa-dc"), ("tpm-ac-m", "saa-c-dc"), ("tpm-ac-m", "tpm-dc-m"))
         print(paired(frame[frame.eps.isin(EPS)], pairs, f"{name}_paired").round(4).to_string())
