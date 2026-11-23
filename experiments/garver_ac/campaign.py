@@ -1,4 +1,8 @@
-"""Canonical G1-AC campaign: TPM-AC trained on AC labels of all 96 plans on the DC campaign's trial-0 days.
+"""G1-AC campaign. Global protocol (8 Nov): TPM-AC trial t trains on the DC campaign's trial-t days (trial 0 the first K,
+trial t a seed-t draw over the 6,938-day pool, as model.training_days), 30 trials at K 10-1,000, AC labels of every one
+of those days (labels.py, merged by merge_labels.py) -> data/case_b/ac/protocol-fits/days-K/trial-T. The 21 Oct
+campaign (trial 0 plus 30 draws from the first 1,000 days) stays in full-campaign/.
+Former description: TPM-AC trained on AC labels of all 96 plans on the DC campaign's trial-0 days.
 
 The DC campaign's trial 0 uses the first K days of the training pool (load seed 10), so the AC labels of the first
 1,000 days (labels.py) give TPM-AC exactly the same days and plan coverage as TPM-DC and SAA-DC trial 0.
@@ -12,7 +16,8 @@ from pathlib import Path
 import numpy as np, pandas as pd
 
 ROOT = Path("data/case_b/ac")
-OUT = ROOT / "full-campaign"
+OUT = ROOT / "protocol-fits"
+POOL_DAYS = 6938  # training pool size (days in position order)
 TAU, PLANS, SIZES = 0.01, 96, (10, 20, 50, 100, 200, 500, 1000)
 
 
@@ -47,9 +52,9 @@ def frame(table, pool, seed):
 
 
 def positions(days, trial):
-    """Training days of a (days, trial) fit: trial 0 the first days (the DC campaign's trial 0), trial t a seed-t draw
-    from the 1,000 labelled days."""
-    return list(range(days)) if trial == 0 else sorted(np.random.default_rng(trial).choice(1000, days, replace=False))
+    """Training days of a (days, trial) fit, the DC campaign's (model.training_days on the 6,938-day pool, whose days
+    are in position order): trial 0 the first days, trial t a seed-t draw."""
+    return list(range(days)) if trial == 0 else sorted(np.random.default_rng(trial).choice(POOL_DAYS, days, replace=False).tolist())
 
 
 def fit(days, trial=0):
@@ -60,8 +65,12 @@ def fit(days, trial=0):
         return
     table = labels()
     chosen = positions(days, trial)
-    assert set(chosen) <= complete(table, "train") and len(complete(table, "val")) == 100, "labels incomplete"
-    validation = frame(table, "val", 20).groupby("config_index").failure.mean().reindex(range(PLANS)).to_numpy()
+    val_days = complete(table, "val")
+    assert set(chosen) <= complete(table, "train") and len(val_days) >= 6000, "labels incomplete"
+    # checkpoint selection on every labelled validation day (8 Nov; 6,937 of the 6,938-day pool, as the DC fits): the
+    # first 100 days used before are one winter, whose failure rates differ from the year's by about 0.16 per plan
+    table_val = table[(table.pool == "val") & table.position.isin(val_days)]
+    validation = frame(table_val, "val", 20).groupby("config_index").failure.mean().reindex(range(PLANS)).to_numpy()
     train = frame(table[(table.pool == "train") & table.position.isin(chosen)], "train", 10)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     rows = model.rows_tensor(train).to(device)

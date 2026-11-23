@@ -26,7 +26,12 @@ for case, (tpm_dir, saa_dir) in CASES.items():
     for method, folder, name in (("TPM", tpm_dir, "milp"), ("SAA", saa_dir, "saa")):
         by_k = defaultdict(list)
         for path in glob.glob(f"{folder}/days-*/trial-*/{name}-eps*.json"):
+            if not any(path.endswith(f"-eps{e}.json") for e in ("0.01", "0.05", "0.1")):  # Fig. 5 sweep files at other levels
+                continue
             k = int(re.search(r"days-(\d+)", path).group(1))
+            trial = int(re.search(r"trial-(\d+)", path).group(1))
+            if k > 1000 or (name == "saa" and k > 100 and trial >= 5):  # outside the global protocol
+                continue
             d = json.load(open(path))
             by_k[k].append((d["solve_seconds"], d["status"] == TIME_LIMIT, d["size"]["variables"], d["size"]["constraints"]))
         for k, v in sorted(by_k.items()):

@@ -20,8 +20,13 @@ OUT, EPS, LIMIT, THREADS = Path("data/retime"), (0.01, 0.05, 0.10), 3600.0, 8
 # to K = 100, 5 from 200. Garver AC joins after its refit on the DC trial scenarios.
 SIZES = (10, 20, 50, 100, 200, 500, 1000)
 TPM = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign",
-       "rts24-dc": "data/case_b/rts24-864/campaign-w10", "rts24-ac": "data/case_b/rts24-864/ac/campaign"}
-MARGIN, MARGIN_ALPHAS = ("case-a", "garver-dc", "rts24-dc", "rts24-ac"), (0.0025, 0.005, 0.0125, 0.025)  # rts24-ac: 8 Nov (AC validation labels)
+       "rts24-dc": "data/case_b/rts24-864/campaign-w10", "rts24-ac": "data/case_b/rts24-864/ac/campaign",
+       "garver-ac": "data/case_b/ac/protocol/ac", "garver-ac-dc": "data/case_b/ac/protocol/dc"}  # Garver AC: 8 Nov refit
+# Garver AC sweeps eps 0.01-0.10 for TPM-AC and TPM-DC; after the group cuts were dropped (8 Nov) new cases, and the
+# RTS-24 AC refit's remaining jobs, are solved without them only
+EPS_OF = {"garver-ac": tuple(round(0.01 * i, 2) for i in range(1, 11)), "garver-ac-dc": tuple(round(0.01 * i, 2) for i in range(1, 11))}
+NOCUTS_ONLY = ("garver-ac", "garver-ac-dc", "rts24-ac")
+MARGIN, MARGIN_ALPHAS = ("case-a", "garver-dc", "rts24-dc", "rts24-ac", "garver-ac"), (0.0025, 0.005, 0.0125, 0.025)  # rts24-ac: 8 Nov (AC validation labels)
 SAA = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/campaign", "rts24-dc": "data/case_b/rts24-864/campaign"}
 SAA_EXTRA = {"case-a": "data/fits/sweep-6h-k128-pool10k", "garver-dc": "data/case_b/conservative-saa"}  # saa-f<count>.json
 
@@ -63,7 +68,9 @@ def jobs():
                 folder = Path(fit).parent
                 if int(folder.parent.name[5:]) not in SIZES:
                     continue
-                names = [f"milp-eps{eps:g}" for eps in EPS]
+                if method == "tpm-cuts" and case in NOCUTS_ONLY:
+                    continue
+                names = [f"milp-eps{eps:g}" for eps in EPS_OF.get(case, EPS)]
                 if case in MARGIN:  # the TPM with margin's stricter levels (experiments/margin/margin.py)
                     names += [f"milp-alpha{a:g}" for a in MARGIN_ALPHAS]
                 for name in names:

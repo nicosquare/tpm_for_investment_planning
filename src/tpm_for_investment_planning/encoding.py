@@ -74,6 +74,13 @@ def _fit(case: str, fit_dir):
     from .case_b.milp import load_fit
     from .case_b.model import CORRIDORS
 
+    if case == "rts24":
+        from .case_b import rts24
+
+        plans, net = garver.configurations(rts24.CANDIDATES), rts24.transition()
+        grid = np.array([[p[c] for c in rts24.CANDIDATES] for p in plans])
+        return load_fit(fit_dir), grid, list(range(len(plans))), np.array([net.cost(p) for p in plans])
+
     plans = garver.configurations()
     grid = np.array([[p[c] for c in CORRIDORS] for p in plans])
     return load_fit(fit_dir), grid, list(range(len(plans))), np.array([garver.investment_cost(p) for p in plans])

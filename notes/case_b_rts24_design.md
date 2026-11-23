@@ -347,3 +347,11 @@ fewer than 1,000 truth days go to 1,000 days: 14 plans (109, 111, 134, 141, 180,
 3.4-5.1%), 109 and 180 stay indistinguishable at ε 0.10 (9.2%, 9.6%). No returned plan meets either rule any more; the AC
 optima stay {0.01: none, 0.05: 238, 0.10: 136}. Final scores in `ac/scores.csv` and `campaign-w10/scores.csv`; results in
 `notebooks/case_b_rts24_864.ipynb`.
+
+**AC truth, stage 8 (9 Nov, fixed before running; both transmission cases).** After the re-time was promoted and both AC
+campaigns scored under the global protocol (TPM-AC with margin included; `experiments/retime/extensions.py`), the rule of
+stages 3-4 applied to every returned plan. RTS-24 AC: 125, 188, 189, 437, 492, 572, 575 to 1,000 days; none to 2,000.
+Garver AC: 21101, 30001 to 1,000 days; 12100, 22100, 30000, 30110, 31100, 31110 to 2,000 (`garver_ac/truth_days.csv`).
+Scores are then recomputed and the rule applied again to the plans the extension moves.
+Stage 8 outcome: Garver AC has no plan left under the rule, its optima are 110 at eps 0.01-0.06 and 80 at 0.07-0.10. In RTS-24 AC plan 575 now has its upper bound within 1 point of eps and goes to 2,000 days.
+Plan 575 on 2,000 days: 3.55%. TPM-DC with margin added under AC (9 Nov, the DC margin's plans scored on the AC reference); under the same rule its plans 468, 478, 684, 734 go to 1,000 days.
