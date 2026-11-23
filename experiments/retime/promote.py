@@ -7,7 +7,7 @@ TPM: tpm-nocuts/<case>/days-K/trial-T/<name>.json -> <campaign fit folder>/<name
 SAA, Case A and Garver: count-<c> -> saa-eps<eps>.json for every eps with floor(eps K) = c (in the campaign folder),
 else saa-f<c>.json (the conservative-SAA folder). RTS-24: trial.json -> saa-eps<eps>.json and saac-eps<eps>.json.
 """
-import glob, json, math, shutil, sys
+import glob, json, math, os, shutil, sys
 from pathlib import Path
 
 from retime import EPS, OUT, SAA, SAA_EXTRA, TPM
@@ -23,7 +23,7 @@ def put(target, data, source):
     if target.exists():
         replaced[key] = replaced.get(key, 0) + 1
         if APPLY:
-            keep = target.parent / "pre-retime" / target.name
+            keep = target.parent / os.environ.get("PROMOTE_KEEP", "pre-retime") / target.name  # pre-reprice for the GEP repricing
             keep.parent.mkdir(exist_ok=True)
             if not keep.exists():  # a second promotion keeps the original campaign file, not an earlier promotion
                 shutil.move(target, keep)

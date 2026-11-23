@@ -18,6 +18,8 @@ import pandas as pd
 
 from tpm_for_investment_planning.case_a.evaluate import wilson
 
+from tpm_for_investment_planning.case_a.study import option_cost
+
 OUT = Path("paper/assets/data")
 EPS, GRID = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)  # the global protocol's K (notes/experiments.md 0.0)
 A, G, R = Path("data/fits/sweep-6h-k128-pool10k"), Path("data/case_b"), Path("data/case_b/rts24-864")
@@ -34,6 +36,7 @@ def reference(system):
     """Plan key -> p, lo, hi, cost of the large-sample reference estimate."""
     if system == "A":
         r = pd.read_csv("data/studies/reference_summary.csv")
+        r["cost"] = [option_cost(b) + option_cost(s) for b, s in zip(r.battery_option_id, r.solar_option_id)]  # current prices
         r["key"] = r.battery_option_id.str[4:] + "+" + r.solar_option_id.str[3:]
     elif system == "G":
         r = pd.read_csv(G / "reference_summary.csv")

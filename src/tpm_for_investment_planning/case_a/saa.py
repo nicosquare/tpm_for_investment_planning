@@ -17,7 +17,7 @@ import numpy as np
 import pyarrow.dataset as ds
 
 from .model import option_index
-from .study import BATTERY_UNIT, PANEL_UNIT
+from .study import option_cost
 
 
 class EventTable:
@@ -36,8 +36,8 @@ class EventTable:
         self.events = np.zeros((len(self.days), len(self.batteries), len(self.solars)), dtype=bool)
         self.events[day, table.battery_option_id.map(self.batteries), table.solar_option_id.map(self.solars)] = table[event]
         self.cost = (
-            np.array([BATTERY_UNIT["cost"] * int(o.split("-")[1]) for o in self.batteries])[:, None]
-            + np.array([PANEL_UNIT["cost"] * int(o.split("-")[1]) for o in self.solars])[None, :]
+            np.array([option_cost(o) for o in self.batteries])[:, None]
+            + np.array([option_cost(o) for o in self.solars])[None, :]
         )
 
     def decide(self, sample_ids, eps: float) -> dict | None:

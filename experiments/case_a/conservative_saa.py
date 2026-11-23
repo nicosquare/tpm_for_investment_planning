@@ -17,6 +17,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from tpm_for_investment_planning.case_a.study import option_cost
+
 CAMPAIGN, TRAIN, VAL = Path("data/fits/sweep-6h-k128-pool10k"), "data/studies/train-s13-10k", "data/studies/val-s2001"
 EPS, DAYS = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)  # global protocol (8 Nov): K 10-1,000
 
@@ -62,6 +64,7 @@ def validation():
     v["key"] = list(zip(v.battery_option_id, v.solar_option_id))
     fail = v.pivot_table(index="sample_id", columns="key", values="shortfall_ratio_exceeds_threshold").sort_index()
     ref = pd.read_csv("data/studies/reference_summary.csv")
+    ref["cost"] = [option_cost(b) + option_cost(s) for b, s in zip(ref.battery_option_id, ref.solar_option_id)]  # current prices
     ref["key"] = list(zip(ref.battery_option_id, ref.solar_option_id))
     truth = ref.set_index("key")[["p", "lo", "hi", "cost"]]
     return fail, truth, {e: truth[truth.p <= e].cost.min() for e in EPS}  # optimum as experiments/margin (case a)

@@ -29,7 +29,7 @@ from tpm.categorical_gurobi import (
 
 from ..encoding import PWL_MARGIN, attach_max_only, callbacks, exact_cut_callback, group_cut_callback
 from .model import conditional_risk, model_config
-from .study import BATTERY_UNIT, PANEL_UNIT
+from .study import option_cost
 
 
 def load_fit(fit_dir):
@@ -44,10 +44,7 @@ def load_fit(fit_dir):
     model = build_categorical_mixture(config, device="cpu")
     model.load_state_dict(torch.load(fit_dir / "model.pt", map_location="cpu"))
     model.eval()
-    costs = (
-        np.array([BATTERY_UNIT["cost"] * int(o.split("-")[1]) for o in batteries]),
-        np.array([PANEL_UNIT["cost"] * int(o.split("-")[1]) for o in solars]),
-    )
+    costs = np.array([option_cost(o) for o in batteries]), np.array([option_cost(o) for o in solars])
     return model, batteries, solars, costs
 
 

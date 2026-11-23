@@ -47,12 +47,19 @@ from . import DATA_DIR
 from .inputs import ELECTRIC_KW_PER_RT
 
 HORIZON_STEPS = 24
-BATTERY_UNIT = {"capacity_kwh": 5.0, "power_kw": 3.84, "cost": 7200.0}  # BAT04
+BATTERY_UNIT = {"capacity_kwh": 5.0, "power_kw": 3.84, "cost": 5.0 * 476.74 + 3.84 * 100.0}  # BAT04; NREL ATB 2024 4-h battery, 2023, 2022$: overnight 476.74 $/kWh + grid connection 100 $/kW (was 7200, catalog)
 ROUND_TRIP_EFFICIENCY = 0.89
-PANEL_UNIT = {"capacity_kw": 0.4, "cost": 320.0}  # PV01
+PANEL_UNIT = {"capacity_kw": 0.4, "cost": 0.4 * (1434.79 + 120.39)}  # PV01; NREL ATB 2024 utility PV, 2023, 2022$: overnight + grid connection, $/kW_AC (was 320, catalog)
 BATTERY_COUNTS = range(2, 31, 2)
 PANEL_COUNTS = range(20, 91, 5)
 IMPORT_LIMIT_KW = 3.0
+
+
+def option_cost(option_id: str) -> float:
+    """Installed cost of a battery (\"bat-N\") or PV (\"pv-N\") option at the unit prices above; every Case A cost (MILPs,
+    SAA, reference optima, paper assets) is computed here, not read from stored files, so the prices have one source."""
+    kind, n = option_id.split("-")
+    return (BATTERY_UNIT if kind == "bat" else PANEL_UNIT)["cost"] * int(n)
 SHORTFALL_TAU = 0.01
 # shortcut: fixed initial charge gives larger batteries proportionally more free
 # energy; upgrade to a warm-up day if that bias shows in the results.

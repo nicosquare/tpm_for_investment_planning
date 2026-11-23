@@ -15,7 +15,8 @@ Outputs: data/retime/<method>/<campaign>/days-K/trial-T/<name>.json, with host, 
 import glob, json, os, socket, sys, time
 from pathlib import Path
 
-OUT, EPS, LIMIT, THREADS = Path("data/retime"), (0.01, 0.05, 0.10), 3600.0, 8
+OUT, EPS, LIMIT, THREADS = Path(os.environ.get("RETIME_OUT", "data/retime")), (0.01, 0.05, 0.10), 3600.0, 8
+ONLY = set(filter(None, os.environ.get("RETIME_CASES", "").split(",")))  # e.g. case-a for the GEP repricing (23 Nov)
 # Global protocol (notes/experiments.md 0.0, 6 Nov): K 10-1,000; TPM 30 trials; SAA and conservative SAA 30 trials up
 # to K = 100, 5 from 200. Garver AC joins after its refit on the DC trial scenarios.
 SIZES = (10, 20, 50, 100, 200, 500, 1000)
@@ -62,7 +63,7 @@ def recorded(path):
 def jobs():
     """(job id, method, campaign, source path, name, expected seconds), longest expected first."""
     out = []
-    for method in ("tpm-cuts", "tpm-nocuts"):
+    for method in ("tpm-nocuts",):  # group cuts dropped (8 Nov); the tpm-cuts re-time is done and kept
         for case, root in TPM.items():
             for fit in sorted(glob.glob(f"{root}/days-*/trial-*/fit.json")):
                 folder = Path(fit).parent
@@ -87,6 +88,7 @@ def jobs():
                     for c in counts(k):
                         out.append((f"saa/{case}/days-{k}/trial-{t}/count-{c}", "saa", case, folder + "/x", f"count-{c}",
                                     recorded_count(case, k, t, c)))
+    out = [j for j in out if not ONLY or j[2] in ONLY]
     return sorted(out, key=lambda j: -j[5])
 
 

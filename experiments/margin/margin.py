@@ -17,6 +17,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from tpm_for_investment_planning.case_a.study import option_cost
+
 OUT, EPS, FRACTIONS = Path("data/margin"), (0.01, 0.05, 0.10), (0.25, 0.5, 1.0)
 SWEEP = tuple(round(0.01 * i, 2) for i in range(1, 11))  # Garver: every percent (Fig. 5 sweep, 12 Nov)
 
@@ -103,6 +105,7 @@ def validation(case):
         t["key"] = list(zip(t.battery_option_id, t.solar_option_id))
         fail = t.pivot_table(index="sample_id", columns="key", values="shortfall_ratio_exceeds_threshold").sort_index()
         ref = pd.read_csv("data/studies/reference_summary.csv")
+        ref["cost"] = [option_cost(b) + option_cost(s) for b, s in zip(ref.battery_option_id, ref.solar_option_id)]  # current prices
         ref["key"] = list(zip(ref.battery_option_id, ref.solar_option_id))
         truth = ref.set_index("key")[["p", "lo", "hi", "cost"]]
         return fail, truth, {e: truth[truth.hi <= e].cost.min() for e in SWEEP}  # interval rule (global protocol; same optima)

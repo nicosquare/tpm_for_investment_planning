@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 import pyarrow.dataset as ds
+from .study import option_cost
 
 HOURS = 24
 
@@ -35,6 +36,8 @@ def instance(study_dir) -> dict:
     eta = {o["charge_efficiency"] for o in batteries} | {o["discharge_efficiency"] for o in batteries}
     assert len(eta) == 1 and all(o["initial_soc"] == 0.5 and o["min_soc"] is None and o["max_soc"] is None for o in batteries)
     assert request["grid_availability"]["mode"] == "always_available" and request["adequacy_event"]["kind"] == "shortfall_ratio"
+    for o in batteries + solars:  # the manifest's installed_cost holds the prices of the study run; use the current ones
+        o["installed_cost"] = option_cost(o["option_id"])
     return dict(batteries=batteries, solars=solars, eta=eta.pop(), cap=request["grid_availability"]["import_limit_kw"],
                 tau=request["adequacy_event"]["threshold"])
 
