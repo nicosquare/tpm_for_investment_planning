@@ -421,8 +421,8 @@ def zero_cell(r):
     return "timelimit" if r["method"].startswith("saa") else "noplan"
 
 
-TAB_COMBINED_HEAD = ['\\begin{table*}[!t]', '    \\centering', '    \\caption{Trial Outcomes by Number of In-Sample Scenarios and Inadequacy Limit, with Feasible Shares and Median Extra Investment Costs}', '    \\label{tab:combined_main_results}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{2.5pt}', '    \\renewcommand{\\arraystretch}{0.92}', '    \\definecolor{timelimit}{HTML}{F6DE8D}% gold: no plan, every SAA solve at the one-hour limit', '    \\definecolor{wrongplan}{HTML}{F8D7D7}% rose: plans returned, all infeasible', '    \\definecolor{noplan}{HTML}{CFE2F3}% blue: no plan returned in any trial, without a time-out', '    \\newcommand{\\TL}{\\cellcolor{timelimit}0/5}', '    \\newcommand{\\TLlast}{\\multicolumn{1}{>{\\columncolor{timelimit}[\\tabcolsep][0pt]}c@{}}{0/5}}% last column: no overhang past the rule', '    \\begin{tabular*}{\\textwidth}{@{\\extracolsep{\\fill}}l*{12}{c}@{}}', '    \\toprule', '    & \\multicolumn{4}{c}{$\\varepsilon=1\\%$} & \\multicolumn{4}{c}{$\\varepsilon=5\\%$} & \\multicolumn{4}{c}{$\\varepsilon=10\\%$}\\\\', '    \\cmidrule(lr){2-5}\\cmidrule(lr){6-9}\\cmidrule(lr){10-13}', '    $K$ & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv\\\\', '    \\midrule']
-TAB_COMBINED_NOTE = ['    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\textwidth}{\\scriptsize\\raggedright', '    Fractions: trials returning a feasible plan / all trials. Feasible share: the same over all $K$ (the SAA methods run five trials instead of 30 from $K=200$, so their shares weigh small $K$ more). Median extra cost: median percentage above the cheapest reference-feasible plan over the feasible trials; a dash means none. No plan returned: {\\setlength{\\fboxsep}{0.8pt}\\colorbox{timelimit}{\\phantom{0/5}}} every SAA solve reached the one-hour limit; {\\setlength{\\fboxsep}{0.8pt}\\colorbox{noplan}{\\phantom{0/5}}} the method found none that meets the limit. {\\setlength{\\fboxsep}{0.8pt}\\colorbox{wrongplan}{\\phantom{0/5}}}: plans returned, but all infeasible.}', '\\end{table*}']
+TAB_COMBINED_HEAD = ['    \\definecolor{timelimit}{HTML}{F6DE8D}% gold: no plan, every SAA solve at the one-hour limit', '    \\definecolor{wrongplan}{HTML}{F8D7D7}% rose: plans returned, all infeasible', '    \\definecolor{noplan}{HTML}{CFE2F3}% blue: no plan returned in any trial, without a time-out', '    \\newcommand{\\TL}{\\cellcolor{timelimit}0/5}', '    \\newcommand{\\TLlast}{\\multicolumn{1}{>{\\columncolor{timelimit}[\\tabcolsep][0pt]}c@{}}{0/5}}% last column: no overhang past the rule', '    \\begin{tabular*}{\\textwidth}{@{\\extracolsep{\\fill}}l*{12}{c}@{}}', '    \\toprule', '    & \\multicolumn{4}{c}{$\\varepsilon=1\\%$} & \\multicolumn{4}{c}{$\\varepsilon=5\\%$} & \\multicolumn{4}{c}{$\\varepsilon=10\\%$}\\\\', '    \\cmidrule(lr){2-5}\\cmidrule(lr){6-9}\\cmidrule(lr){10-13}', '    $K$ & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv & \\nmTPM & \\nmTPMv & \\nmSAA & \\nmSAAv\\\\', '    \\midrule']  # content only: the float (caption, label, size, note) is paper/floats/tab_combined_main_results.tex
+TAB_COMBINED_NOTE = ['    \\end{tabular*}']
 
 
 def tab_combined(summary, pooled, no_optimum=frozenset()):
@@ -458,16 +458,12 @@ def tab_combined(summary, pooled, no_optimum=frozenset()):
                   "    Feasible share & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" + (r"$^\dagger$" if (system, k[0]) in no_optimum else "") for k in keys) + r"\\",
                   "    Median extra cost & " + " & ".join(pct(v) + (r"\%" if pct(v) != "--" else "") for v in extra) + r"\\"]
         lines.append(r"    \midrule" if n < len(SYSTEMS) - 1 else r"    \bottomrule")
-    note = list(TAB_COMBINED_NOTE)
-    if no_optimum:
-        i = next(n for n, l in enumerate(note) if l.rstrip().endswith("all infeasible.}"))
-        note[i] = note[i].rstrip()[:-1] + r" $^\dagger$No candidate meets this limit on the reference (the lowest estimate is 1.7\%), so no method can return a feasible plan.}"
-    lines += note
+    lines += TAB_COMBINED_NOTE  # the dagger is explained in the float's note
     return HEADER.format(src="paper/assets/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
-TAB_AC_HEAD = ['\\begin{table}[!t]', '    \\centering', '    \\caption{Share of Trials Returning an AC-Feasible Plan, Pooled over $K$}', '    \\label{tab:ac_scored}', '    \\footnotesize', '    \\setlength{\\tabcolsep}{4pt}', '    \\begin{tabular*}{\\columnwidth}{@{\\extracolsep{\\fill}}l*{6}{r}@{}}', '    \\toprule', '    & \\multicolumn{3}{c}{\\nmGarver} & \\multicolumn{3}{c}{\\nmRTS}\\\\', '    \\cmidrule(lr){2-4}\\cmidrule(l){5-7}', '    $\\varepsilon$ & 1\\% & 5\\% & 10\\% & 1\\% & 5\\% & 10\\%\\\\', '    \\midrule']
-TAB_AC_NOTE = ['    \\bottomrule', '    \\end{tabular*}', '    \\par\\vspace{4pt}', '    \\noindent\\parbox{\\columnwidth}{\\scriptsize Share of trials whose plan meets the AC reference criterion (TPM: 210 trials, SAA: 135). \\nmTPMdc, \\nmTPMdcv, \\nmSAAdc, \\nmSAAdcv: the DC plans of \\autoref{tab:combined_main_results}, scored under AC. \\nmTPMac, \\nmTPMacv: the TPM trained on AC labels; SAA cannot be. $^\\dagger$No candidate meets this limit on the AC reference, so no plan can count as feasible, whether it was chosen with DC or AC.}', '\\end{table}']
+TAB_AC_HEAD = ['    \\begin{tabular*}{\\columnwidth}{@{\\extracolsep{\\fill}}l*{6}{r}@{}}', '    \\toprule', '    & \\multicolumn{3}{c}{\\nmGarver} & \\multicolumn{3}{c}{\\nmRTS}\\\\', '    \\cmidrule(lr){2-4}\\cmidrule(l){5-7}', '    $\\varepsilon$ & 1\\% & 5\\% & 10\\% & 1\\% & 5\\% & 10\\%\\\\', '    \\midrule']  # content only: the float is paper/floats/tab_ac_scored.tex
+TAB_AC_NOTE = ['    \\bottomrule', '    \\end{tabular*}']
 
 
 def tab_ac_scored(ac):
