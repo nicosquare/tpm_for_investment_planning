@@ -13,6 +13,15 @@ Post after the Section III push, so each reply points to text visible on Overlea
 - **"Native"** ("I'd prefer it was introduced somewhere"):
   Defined in III-B as you suggested: the exact evaluation by the fitted SPN, as opposed to its MILP encoding.
 
+## Ready to post after the next sync (Section IV, Encoding accuracy)
+
+- **Fixed binaries and constraints in Table IV** ("how are the piece-wise encoding do more segments without adding binary vars?", "If SOS2 are used, this writing might be misleading"):
+  Each curve is one SOS2 set. Extra knots only add continuous weights to that set, which enter a fixed number of linear
+  constraints (sum to one, interpolate the argument, interpolate the value), and the solver enforces adjacency by branching
+  on the set, so binaries and linear constraints stay constant while the variables grow. The segment-selection description
+  is no longer in Section III. The paragraph after Table IV now says this explicitly; we did not add an SOS2 column because
+  the number of sets is the same for every PWL row.
+
 ## Pending (Introduction, reply after the paragraph is final)
 
 - **Němeček et al. paragraph** (his rewrite before the contributions): kept his five differences. Changes to mention:
