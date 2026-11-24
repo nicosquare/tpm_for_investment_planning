@@ -427,7 +427,15 @@ TAB_COMBINED_HEAD = ['    \\definecolor{timelimit}{HTML}{F6DE8D}% gold: no plan,
 TAB_COMBINED_NOTE = ['    \\end{tabular*}']
 
 
-def tab_combined(summary, pooled, no_optimum=frozenset()):
+def optimum_label(system, value):
+    """Header label of a Table II block: the DC reference optimum in US$ (model units: GEP and Garver in 10^3 $, RTS-24 in 10^4 $)."""
+    if value is None:
+        return r"no feasible plan$^\dagger$"
+    usd = value * (1e4 if system == "R" else 1e3)
+    return r"optimum US\$" + (f"{usd / 1e6:.2f} million" if system == "R" else f"{usd / 1e6:.1f} million" if usd >= 1e6 else f"{usd:,.0f}".replace(",", "{,}"))
+
+
+def tab_combined(summary, pooled, optima):
     """Trials with a feasible plan per K, method and eps for the three DC systems, with feasible shares and median
     extra cost; empty cells coloured by why they are empty (layout by Mohannad, 10-11 Nov)."""
     sizes = sorted({int(r["K"]) for r in summary if MIN_K <= int(r["K"]) <= MAX_K})
@@ -435,7 +443,8 @@ def tab_combined(summary, pooled, no_optimum=frozenset()):
     keys = [(e, m) for e in EPS for m, _, _ in METHODS]
     lines = list(TAB_COMBINED_HEAD)
     for n, (system, _, _) in enumerate(SYSTEMS):
-        lines += [rf"    \multicolumn{{13}}{{@{{}}l}}{{\textbf{{{titles[system]}}}}}\\", r"    \addlinespace[1pt]"]
+        lines += ["    " + rf"\multicolumn{{1}}{{@{{}}l}}{{\rlap{{\textbf{{{titles[system]}}}}}}}" + "".join(rf" & \multicolumn{{4}}{{c}}{{\textit{{{optimum_label(system, optima.get((system, e)))}}}}}" for e in EPS) + r"\\",
+                  r"    \addlinespace[1pt]"]
         totals, noted = {}, False
         for k in sizes:
             cells = []
@@ -457,7 +466,7 @@ def tab_combined(summary, pooled, no_optimum=frozenset()):
         extra = [next(r for r in pooled if r["system"] == system and r["method"] == m and r["eps"] == e)["premium_feasible"] for e, m in keys]
         lines += [r"    \addlinespace[2pt]",
                   "    %Pooled count & " + " & ".join(f"{totals[k][0]}/{totals[k][1]}" for k in keys) + r"\\",
-                  "    Feasible share & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" + (r"$^\dagger$" if (system, k[0]) in no_optimum else "") for k in keys) + r"\\",
+                  "    Feasible share & " + " & ".join(rf"{100 * totals[k][0] / totals[k][1]:.0f}\%" for k in keys) + r"\\",
                   "    Median extra cost & " + " & ".join(pct(v) + (r"\%" if pct(v) != "--" else "") for v in extra) + r"\\"]
         lines.append(r"    \midrule" if n < len(SYSTEMS) - 1 else r"    \bottomrule")
     lines += TAB_COMBINED_NOTE  # the dagger is explained in the float's note
@@ -592,9 +601,11 @@ if __name__ == "__main__":
     open("paper/assets/fig_garver_ac_outcomes.tex", "w").write(fig_garver_ac_outcomes(read(D + "garver_ac_decisions.csv")))  # Fig. 5
     open("paper/assets/tab_decisions.tex", "w").write(tab_decisions(pooled, margin))
     by_k = read(D + "decision_summary.csv")
-    no_optimum = {(r["system"], r["eps"]) for r in read(D + "decisions.csv") if r["optimum"] in ("", "nan")}  # no reference-feasible plan
-    no_optimum = {(s_, e) for s_, e in no_optimum for e in [next(x for x in EPS if abs(float(x) - float(e)) < 1e-9)]}
-    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, no_optimum))
+    optima = {}  # DC reference optimum per system and eps (model units); None: no reference-feasible plan
+    for r in read(D + "decisions.csv"):
+        e = next(x for x in EPS if abs(float(x) - float(r["eps"])) < 1e-9)
+        optima[r["system"], e] = None if r["optimum"] in ("", "nan") else float(r["optimum"])
+    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, optima))
     open("paper/assets/tab_ac_scored.tex", "w").write(tab_ac_scored({"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}))
     open("paper/assets/tab_gep_by_k.tex", "w").write(tab_by_k(by_k, "A", "feasible"))
     open("paper/assets/tab_garver_dc_by_k.tex", "w").write(tab_by_k(by_k, "G", "feasible"))
