@@ -2,7 +2,8 @@
 
   pools      training pool (10,000 days, seed 13) and validation pool (1,000 days, seed 2001), every design
   truth      reference: 20,000 days (seed 1001) + 80,000 for the 13 designs deciding the eps 0.01 / 0.10 optima
-             (seeds 1002, 1003), pooled into data/studies/reference_summary.csv
+             (seeds 1002, 1003) + 80,000 for the 39 designs deciding the optima at the NREL ATB 2024 prices (24 Nov,
+             seeds 1004-1009, disjoint grids), pooled into data/studies/reference_summary.csv
   fits       TPM C = 128, 6-hour blocks, K in 50-2,000 days x trials 0-29, one GPU per worker (case-a sweep)
   milps      exact-risk TPM MILPs with group cuts at eps 0.01 / 0.05 / 0.10 (case-a milp-batch --cuts)
   saa        SAA MILPs on the same days: 30 trials up to 1,000 days, 5 at 2,000; 1 h, 9 threads; --shard I/N
@@ -34,7 +35,12 @@ def stage(name, a):
                "--panels", "65,70,75,80,85"), cores_spec=a.cores, log="data/studies/reference-ext-1002.log")
         run(uv("case-a", "study", "80000", "data/studies/reference-ext-1003", "--seed", "1003", "--batteries", "10",
                "--panels", "65,70,75"), cores_spec=a.cores, log="data/studies/reference-ext-1003.log")
-        run(uv("case-a", "reference", "data/studies/reference", "data/studies/reference-ext-1002", "data/studies/reference-ext-1003",
+        # GEP repricing (24 Nov): the plans that decide the new optima, as six grids that share no design
+        for seed, b, p in ((1004, "10,12,14,16", "45,50,55,60"), (1005, "12,14", "65,70,75"), (1006, "14", "40"),
+                           (1007, "18", "45,85,90"), (1008, "24,26,28", "50,55,60,65"), (1009, "22", "60")):
+            run(uv("case-a", "study", "80000", f"data/studies/reference-ext-{seed}", "--seed", str(seed), "--batteries", b,
+                   "--panels", p), cores_spec=a.cores, log=f"data/studies/reference-ext-{seed}.log")
+        run(uv("case-a", "reference", "data/studies/reference", *(f"data/studies/reference-ext-{s}" for s in range(1002, 1010)),
                "--output", "data/studies/reference_summary.csv"), cores_spec=a.cores, log="data/studies/reference_summary.log")
     elif name == "fits":
         run(uv("case-a", "sweep", TRAIN, VAL, a.out, "--days", DAYS, "--trials", TRIALS, "--components", str(a.components), "--uncertainty", "6h",

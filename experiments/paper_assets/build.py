@@ -183,7 +183,7 @@ def fig_garver_frontier(plans):
            r"\begin{axis}[paperaxis, name=garverCost, scale only axis, width=\columnwidth-1.2cm, height=0.36\columnwidth, ymode=log,"
            r" xmin=-5, xmax=270, ymin=5e-4, ymax=1, xlabel={Investment cost (US\$)},",
            r"scaled x ticks=false, xtick={0,50,100,150,200,250}, xticklabels={0,5,10,15,20,25},",
-           r"ylabel={Estimated inadequacy probability (\%)},",
+           r"ylabel={Estimated inadequacy (\%)},",
            r"ytick={0.001,0.01,0.1,1}, yticklabels={0.1,1,10,100}, unbounded coords=jump,"
            r" xlabel style={name=garverCostXLabel, inner sep=0pt, at={(axis description cs:0.5,-0.16)}, anchor=north},"
            r" ylabel style={at={(axis description cs:-0.068,0.5)}, anchor=south},"
@@ -334,7 +334,7 @@ def fig_gep_grid(rows):
            r" colormap={risk}{color=(riskLight) color=(riskMid) color=(riskDark)},"
            rf" point meta min=-3, point meta max={math.log10(top):.4f},"
            rf" colorbar, colorbar style={{width=2.2mm, ytick={{-3,-2,-1,{math.log10(top):.4f}}}, yticklabels={{$\le {100 * floor:g}$,$1$,$10$,$\ge {100 * top:g}$}},"
-           r" yticklabel style={font=\footnotesize}, ylabel={Inadequacy probability (\%)}, ylabel style={font=\footnotesize, yshift=4pt}}]",
+           r" yticklabel style={font=\footnotesize}, ylabel={Estimated inadequacy (\%)}, ylabel style={font=\footnotesize, yshift=4pt}}]",
            rf"\addplot[matrix plot*, mesh/cols={n_x}, point meta=explicit, shader=flat corner, forget plot] coordinates {{{cells}}};"]
     for eps in EPS_GRID:
         ok = {k: p[k] <= eps for k in p}
