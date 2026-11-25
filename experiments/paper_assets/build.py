@@ -54,7 +54,7 @@ def fig_scaling(rows):
             r"\begin{axis}[paperaxis, name=scaleCons, at={(scaleTime.south)}, anchor=north, yshift=-6pt, scale only axis, width=\columnwidth-1.55cm,"
             r" height=0.26\columnwidth, xmode=log, ymode=log, xmin=8, xmax=1500, ymin=500, ymax=5000000, ytick={1000,10000,100000,1000000},"
             r" ylabel={MILP constraints}, ylabel style={at={(axis description cs:-0.11,0.5)}, anchor=south}, " + xt
-            + r", xticklabels={10,20,50,100,200,500,1{,}000}, xlabel={Training scenarios $K$}]"]
+            + r", xticklabels={10,20,50,100,200,500,1{,}000}, xlabel={In-sample scenarios $K$}]"]
     out += scaling_series(rows, "constraints") + [r"\end{axis}", r"\end{tikzpicture}%"]
     return HEADER.format(src="paper/assets/data/scaling.csv") + "\n".join(out) + "\n"
 
@@ -77,7 +77,7 @@ def fig_scaling_constraints(rows):
     rows = [r for r in rows if MIN_K <= int(r["K"]) <= MAX_K]
     out = [r"\begin{tikzpicture}",
            r"\begin{axis}[paperaxis, height=0.5\columnwidth, xmode=log, ymode=log, xmin=8, xmax=1500, ymin=3000, ymax=5000000, ylabel={MILP constraints},"
-           r" xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1{,}000}, xlabel={Training scenarios $K$}, legend columns=3,"
+           r" xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1{,}000}, xlabel={In-sample scenarios $K$}, legend columns=3,"
            r" legend style={at={(0.5,1.04)}, anchor=south, /tikz/every even column/.append style={column sep=3pt}}]"]
     for _, style, name in CASES:
         out.append(rf"\addplot[{style}, line width=0.9pt, no marks] coordinates {{(1,1)}}; \addlegendentry{{\{name}}}")
@@ -89,7 +89,7 @@ def fig_scaling_constraints(rows):
 def fig_error(rows):
     """Mean absolute error of the learned shortfall probability against the reference, per system, against K."""
     out = [r"\begin{tikzpicture}",
-           r"\begin{axis}[paperaxis, height=0.55\columnwidth, xmode=log, xmin=8, xmax=1300, ymin=0, ymax=0.11, ytick={0,0.02,0.04,0.06,0.08,0.10}, xlabel={Training scenarios $K$},"
+           r"\begin{axis}[paperaxis, height=0.55\columnwidth, xmode=log, xmin=8, xmax=1300, ymin=0, ymax=0.11, ytick={0,0.02,0.04,0.06,0.08,0.10}, xlabel={In-sample scenarios $K$},"
            r" ylabel={Mean absolute error}, xtick={10,20,50,100,200,500,1000}, xticklabels={10,20,50,100,200,500,1{,}000},"
            r" scaled y ticks=false, yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},"
            r" legend columns=3, legend style={at={(0.5,1.04)}, anchor=south, /tikz/every even column/.append style={column sep=3pt}}]"]
@@ -435,6 +435,39 @@ def optimum_label(system, value):
     return r"optimum US\$" + (f"{usd / 1e6:.2f} million" if system == "R" else f"{usd / 1e6:.1f} million" if usd >= 1e6 else f"{usd:,.0f}".replace(",", "{,}"))
 
 
+def tab_mcnemar(decisions):
+    """Table III (agreed 25 Nov): matched trials (same system, eps, K, trial) where only one method of a pair finds a
+    feasible plan, by range of K, with the exact two-sided McNemar test (as results.paired); no plan counts as not
+    feasible. Rows where no plan meets eps on the reference (RTS-24 at 1%) are left out."""
+    from scipy.stats import binomtest
+    ok = {(r["system"], r["eps"], r["method"], int(r["K"]), r["trial"]): r["verdict"] == "feasible"
+          for r in decisions if MIN_K <= int(r["K"]) <= MAX_K}
+    nopt = {(r["system"], r["eps"]) for r in decisions if r["optimum"] in ("", "nan")}
+    names = {"A": r"\nmGEP", "G": r"\nmGarver", "R": r"\nmRTS"}
+    lines = [r"    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llcccc@{}}", r"    \toprule",
+             r"    & & \multicolumn{2}{c}{\nmTPM : \nmSAA} & \multicolumn{2}{c}{\nmTPMv : \nmSAAv}\\",
+             r"    \cmidrule(lr){3-4}\cmidrule(l){5-6}",
+             r"    System & $\varepsilon$ & $K\le100$ & $K\ge200$ & $K\le100$ & $K\ge200$\\", r"    \midrule"]
+    for system, _, _ in SYSTEMS:
+        first = True
+        for eps in sorted({k[1] for k in ok if k[0] == system}, key=float):
+            if (system, eps) in nopt:
+                continue
+            cells = []
+            for a, b in (("tpm", "saa"), ("tpm-m", "saa-c")):
+                for band in (lambda k: k <= 100, lambda k: k >= 200):
+                    keys = [k for k in ok if k[:3] == (system, eps, a) and band(k[3]) and (system, eps, b, k[3], k[4]) in ok]
+                    only_a = sum(ok[k] and not ok[(system, eps, b, k[3], k[4])] for k in keys)
+                    only_b = sum(not ok[k] and ok[(system, eps, b, k[3], k[4])] for k in keys)
+                    p = binomtest(only_a, only_a + only_b).pvalue if only_a + only_b else 1.0
+                    cells.append(f"{only_a}:{only_b}" + (r"$^\ast$" if p < 0.05 else ""))
+            label = names[system] if first else ""
+            lines.append(f"    {label} & {round(100 * float(eps))}\\% & " + " & ".join(cells) + r"\\")
+            first = False
+    lines += [r"    \bottomrule", r"    \end{tabular*}"]
+    return HEADER.format(src="paper/assets/data/decisions.csv") + "\n".join(lines) + "\n"
+
+
 def tab_combined(summary, pooled, optima):
     """Trials with a feasible plan per K, method and eps for the three DC systems, with feasible shares and median
     extra cost; empty cells coloured by why they are empty (layout by Mohannad, 10-11 Nov)."""
@@ -606,6 +639,7 @@ if __name__ == "__main__":
         e = next(x for x in EPS if abs(float(x) - float(r["eps"])) < 1e-9)
         optima[r["system"], e] = None if r["optimum"] in ("", "nan") else float(r["optimum"])
     open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, optima))
+    open("paper/assets/tab_mcnemar.tex", "w").write(tab_mcnemar(read(D + "decisions.csv")))  # Table III
     open("paper/assets/tab_ac_scored.tex", "w").write(tab_ac_scored({"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}))
     open("paper/assets/tab_gep_by_k.tex", "w").write(tab_by_k(by_k, "A", "feasible"))
     open("paper/assets/tab_garver_dc_by_k.tex", "w").write(tab_by_k(by_k, "G", "feasible"))
