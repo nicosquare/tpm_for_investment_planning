@@ -626,15 +626,11 @@ if __name__ == "__main__":
     D = "paper/assets/data/"
     scaling = read(D + "scaling.csv")
     open("paper/assets/fig_scaling.tex", "w").write(fig_scaling(scaling))
-    open("paper/assets/fig_scaling_constraints.tex", "w").write(fig_scaling_constraints(scaling))
     pooled = read(D + "decision_pooled.csv")
     margin = {r["system"] for r in pooled if r["method"] == "tpm-m"}
     open("paper/assets/fig_error.tex", "w").write(fig_error(read(D + "model_error.csv")))
-    open("paper/assets/fig_feasible.tex", "w").write(fig_feasible(pooled, margin))
-    open("paper/assets/fig_outcomes_four_categories.tex", "w").write(fig_feasible(pooled, margin, four=True))
     open("paper/assets/fig_garver_frontier.tex", "w").write(fig_garver_frontier(read(D + "garver_ac_plans.csv")))
     open("paper/assets/fig_garver_ac_outcomes.tex", "w").write(fig_garver_ac_outcomes(read(D + "garver_ac_decisions.csv")))  # Fig. 5
-    open("paper/assets/tab_decisions.tex", "w").write(tab_decisions(pooled, margin))
     by_k = read(D + "decision_summary.csv")
     optima = {}  # DC reference optimum per system and eps (model units); None: no reference-feasible plan
     for r in read(D + "decisions.csv"):
@@ -643,11 +639,7 @@ if __name__ == "__main__":
     open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, optima))
     open("paper/assets/tab_mcnemar.tex", "w").write(tab_mcnemar(read(D + "decisions.csv")))  # Table III
     open("paper/assets/tab_ac_scored.tex", "w").write(tab_ac_scored({"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}))
-    open("paper/assets/tab_gep_by_k.tex", "w").write(tab_by_k(by_k, "A", "feasible"))
-    open("paper/assets/tab_garver_dc_by_k.tex", "w").write(tab_by_k(by_k, "G", "feasible"))
-    open("paper/assets/tab_rts24_dc_by_k.tex", "w").write(tab_by_k(by_k, "R", "no_plan"))
     open("paper/assets/tab_encoding.tex", "w").write(tab_encoding(read(D + "encoding.csv")))
-    open("paper/assets/tab_ac.tex", "w").write(tab_ac(read(D + "garver_ac_pooled.csv"), read(D + "rts_ac_pooled.csv")))
     open("paper/assets/tab_effort.tex", "w").write(tab_effort(read(D + "effort.csv"), scaling))
     gep = read("data/studies/reference_summary.csv")
     for r in gep:  # costs at the current prices (case_a.study), not the stored column
