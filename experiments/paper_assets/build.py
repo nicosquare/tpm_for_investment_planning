@@ -436,37 +436,39 @@ def optimum_label(system, value):
 
 
 def tab_mcnemar(decisions):
-    """Table III (agreed 25 Nov): matched trials (same system, eps, K, trial) where only one method of a pair finds a
-    feasible plan, by range of K, with the exact two-sided McNemar test (as results.paired); no plan counts as not
-    feasible. Rows where no plan meets eps on the reference (RTS-24 at 1%) are left out."""
+    """Table III (agreed 25 Nov; transposed 27 Nov to save space): matched trials (same system, eps, K, trial) where
+    only one method of a pair finds a feasible plan, by range of K, with the exact two-sided McNemar test (as
+    results.paired); no plan counts as not feasible. Rows: method pair x range of K; columns: system x eps. Columns
+    where no plan meets eps on the reference (RTS-24 at 1%) are left out."""
     from scipy.stats import binomtest
     ok = {(r["system"], r["eps"], r["method"], int(r["K"]), r["trial"]): r["verdict"] == "feasible"
           for r in decisions if MIN_K <= int(r["K"]) <= MAX_K}
     nopt = {(r["system"], r["eps"]) for r in decisions if r["optimum"] in ("", "nan")}
     names = {"A": r"\nmGEP", "G": r"\nmGarver", "R": r"\nmRTS"}
-    lines = [r"    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llcccc@{}}", r"    \toprule",
-             r"    & & \multicolumn{2}{c}{\nmTPM : \nmSAA} & \multicolumn{2}{c}{\nmTPMv : \nmSAAv}\\",
-             r"    \cmidrule(lr){3-4}\cmidrule(l){5-6}",
-             r"    System & $\varepsilon$ & $K\le100$ & $K\ge200$ & $K\le100$ & $K\ge200$\\", r"    \midrule"]
+    cols = [(system, eps) for system, _, _ in SYSTEMS for eps in sorted({k[1] for k in ok if k[0] == system}, key=float)
+            if (system, eps) not in nopt]
+
+    def cell(system, eps, a, b, band):
+        keys = [k for k in ok if k[:3] == (system, eps, a) and band(k[3]) and (system, eps, b, k[3], k[4]) in ok]
+        only_a = sum(ok[k] and not ok[(system, eps, b, k[3], k[4])] for k in keys)
+        only_b = sum(not ok[k] and ok[(system, eps, b, k[3], k[4])] for k in keys)
+        p = binomtest(only_a, only_a + only_b).pvalue if only_a + only_b else 1.0
+        return f"{only_a}:{only_b}" + (r"$^\ast$" if p < 0.05 else "")
+
+    groups, start, header, rules = [], 3, [], []
     for system, _, _ in SYSTEMS:
-        first = True
-        for eps in sorted({k[1] for k in ok if k[0] == system}, key=float):
-            if (system, eps) in nopt:
-                continue
-            cells = []
-            for a, b in (("tpm", "saa"), ("tpm-m", "saa-c")):
-                for band in (lambda k: k <= 100, lambda k: k >= 200):
-                    keys = [k for k in ok if k[:3] == (system, eps, a) and band(k[3]) and (system, eps, b, k[3], k[4]) in ok]
-                    only_a = sum(ok[k] and not ok[(system, eps, b, k[3], k[4])] for k in keys)
-                    only_b = sum(not ok[k] and ok[(system, eps, b, k[3], k[4])] for k in keys)
-                    p = binomtest(only_a, only_a + only_b).pvalue if only_a + only_b else 1.0
-                    cells.append(f"{only_a}:{only_b}" + (r"$^\ast$" if p < 0.05 else ""))
-            label = names[system] if first else ""
-            lines.append(f"    {label} & {round(100 * float(eps))}\\% & " + " & ".join(cells) + r"\\")
-            first = False
+        n = sum(1 for c in cols if c[0] == system)
+        header.append(rf"\multicolumn{{{n}}}{{c}}{{{names[system]}}}")
+        rules.append(rf"\cmidrule(lr){{{start}-{start + n - 1}}}")
+        start += n
+    lines = [rf"    \begin{{tabular*}}{{\columnwidth}}{{@{{\extracolsep{{\fill}}}}ll{'c' * len(cols)}@{{}}}}", r"    \toprule",
+             "    & & " + " & ".join(header) + r"\\", "    " + "".join(rules),
+             r"    Pair & $K$ & " + " & ".join(rf"{round(100 * float(e))}\%" for _, e in cols) + r"\\", r"    \midrule"]
+    for label, a, b in ((r"\nmTPM : \nmSAA", "tpm", "saa"), (r"\nmTPMv : \nmSAAv", "tpm-m", "saa-c")):
+        for i, (blabel, band) in enumerate(((r"$\le100$", lambda k: k <= 100), (r"$\ge200$", lambda k: k >= 200))):
+            lines.append(f"    {label if i == 0 else ''} & {blabel} & " + " & ".join(cell(s_, e, a, b, band) for s_, e in cols) + r"\\")
     lines += [r"    \bottomrule", r"    \end{tabular*}"]
     return HEADER.format(src="paper/assets/data/decisions.csv") + "\n".join(lines) + "\n"
-
 
 def tab_combined(summary, pooled, optima):
     """Trials with a feasible plan per K, method and eps for the three DC systems, with feasible shares and median
