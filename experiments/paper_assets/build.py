@@ -252,7 +252,7 @@ def fig_garver_ac_outcomes(decisions):
     out = [r"\colorlet{outOver}{pSky!85!pNavy}\colorlet{outNone}{black!45}%", r"\begin{tikzpicture}",
            r"\begin{groupplot}[group style={group size=3 by 4, horizontal sep=4pt, vertical sep=4pt, xticklabels at=edge bottom, yticklabels at=edge left},"
            r" paperaxis, scale only axis, width=(\columnwidth-1.55cm-8pt)/3, height=0.16\columnwidth, xmin=0.005, xmax=0.105,"
-           r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={1,,3,,5,,7,,9,}, xmajorgrids=false, ymajorgrids=false,"
+           r" xtick={0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1}, xticklabels={1,,3,,5,,7,,9,}, xmajorgrids=false, ymajorgrids=false, major tick length=0pt,"
            r" ymin=0, ymax=1, ytick={0,0.5,1}, yticklabels={,50,100}, tick label style={font=\scriptsize}, title style={font=\scriptsize, yshift=1pt}, axis on top]"]
     for i, k in enumerate(sizes):
         for j, (label, plain, plus) in enumerate(families):
@@ -272,6 +272,7 @@ def fig_garver_ac_outcomes(decisions):
                 for _, colour, name in outcomes:
                     out += [rf"\addlegendimage{{area legend, draw=none, fill={colour}}}", rf"\addlegendentry{{{name}}}"]
             out += bars(plain, k, True) + bars(plus, k, False)
+            out += [rf"\draw[white, line width=0.8pt] (axis cs:{e + 0.005:.4f},0) -- (axis cs:{e + 0.005:.4f},1);" for e in levels[:-1]]  # gaps between eps groups
             if i == 0:  # bracket over the 3-6% limits, where the DC and AC reference optima differ (the US$80,000 plan)
                 out.append(r"\draw[black!65, line width=0.5pt] (axis cs:0.025,1.03) -- (axis cs:0.025,1.07) -- (axis cs:0.065,1.07) -- (axis cs:0.065,1.03);")
     out += [r"\end{groupplot}",
