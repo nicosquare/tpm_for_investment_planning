@@ -1,0 +1,12 @@
+{
+ "days": 20,
+ "plans": 864,
+ "wall_seconds": 529.804194688797,
+ "seconds_per_scenario": 26.49020973443985,
+ "seconds_per_plan_day": 0.030659964970416495,
+ "host": "srv-01",
+ "cpus": [
+  25
+ ],
+ "processes": 1
+}

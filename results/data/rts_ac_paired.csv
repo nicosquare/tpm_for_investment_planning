@@ -1,0 +1,13 @@
+system,eps,a,b,trials,only_a,only_b,p_value
+rts_ac,0.01,tpm-ac,tpm-dc,210,0,0,1.0
+rts_ac,0.01,tpm-ac,saa-dc,135,0,0,1.0
+rts_ac,0.01,tpm-ac-m,saa-c-dc,135,0,0,1.0
+rts_ac,0.01,tpm-ac-m,tpm-dc-m,210,0,0,1.0
+rts_ac,0.05,tpm-ac,tpm-dc,210,38,5,2.4995097192004323e-07
+rts_ac,0.05,tpm-ac,saa-dc,135,15,1,0.000518798828125
+rts_ac,0.05,tpm-ac-m,saa-c-dc,135,17,2,0.000728607177734375
+rts_ac,0.05,tpm-ac-m,tpm-dc-m,210,36,9,6.57466324582856e-05
+rts_ac,0.1,tpm-ac,tpm-dc,210,97,4,3.35638779268828e-24
+rts_ac,0.1,tpm-ac,saa-dc,135,51,5,1.170292474039769e-10
+rts_ac,0.1,tpm-ac-m,saa-c-dc,135,56,13,1.6837633430122172e-07
+rts_ac,0.1,tpm-ac-m,tpm-dc-m,210,102,18,1.9758911914423336e-15

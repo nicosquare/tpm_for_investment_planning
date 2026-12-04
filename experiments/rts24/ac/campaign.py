@@ -5,10 +5,9 @@ labelled AC validation day (8 Nov refit: the 2,000-day validation pool; the 30 O
 winter, and are kept in ac/campaign-val100/). Trial 0 uses the first K days, the DC campaign's trial 0; trial t a seed-t draw from the 2,000 labelled
 days, the same days as the DC campaign's trial t (refit 1 Nov; the 1,000-day run is in ac/campaign-pool1000/). A day fails when more than 1% of its energy is shed or an hour does not converge.
   fits SHARD N    -> data/case_b/rts24-864/ac/campaign/days-K/trial-T (risk.csv, model.pt, fit.json)
-  milps SHARD N   exact-risk TPM-AC MILPs (group cuts, tie-break) at eps 0.01 / 0.05 / 0.10
   score           TPM-AC, TPM-DC (campaign-w10), SAA-DC and conservative SAA-DC (campaign) under the AC truth, three-way
                   verdicts on Wilson intervals -> data/case_b/rts24-864/ac/scores.csv
-Run through experiments/rts24/pipeline.py (ac-fits, ac-milps, ac-score).
+Run through experiments/rts24/pipeline.py (ac-fits, ac-score); the TPM-AC MILPs are solved by experiments/solve/solve.py.
 """
 import glob, json, sys, time
 from pathlib import Path
@@ -61,18 +60,6 @@ def fits(shard):
         print(out, best, flush=True)
 
 
-def milps(shard):
-    from tpm_for_investment_planning.case_b.milp import solve
-    for f in sorted(glob.glob(str(OUT / "days-*/trial-*/fit.json")))[shard[0]::shard[1]]:
-        folder = Path(f).parent
-        for eps in EPS:
-            path = folder / f"milp-eps{eps:g}.json"
-            if not path.exists():
-                r = solve(folder, eps, threads=3, cuts=True)
-                path.write_text(json.dumps(r, indent=1))
-                print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
-
-
 def score():
     from tpm_for_investment_planning.case_a.evaluate import wilson
     truth = pd.concat(pd.read_csv(f) for f in glob.glob(str(AC / "truth/shard-*.csv"))).drop_duplicates(["position", "config_index"])
@@ -108,4 +95,4 @@ def score():
 if __name__ == "__main__":
     stage = sys.argv[1]
     shard = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (0, 1)
-    {"fits": lambda: fits(shard), "milps": lambda: milps(shard), "score": score}[stage]()
+    {"fits": lambda: fits(shard), "score": score}[stage]()

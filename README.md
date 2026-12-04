@@ -1,52 +1,160 @@
-# tpm_for_investment_planning
+# Tractable Probabilistic Models for Investment Planning
 
-Experiments for the IEEE TPWRS revision of "Tractable Probabilistic Models for
-Investment Planning" (arXiv 2511.13888), built on
-[Open Energy Lab](https://github.com/nicosquare/open-energy-lab) and its
-`sp-tpm` package. The working plan is in `notes/plan.md`.
+Code and results for the paper *Tractable Probabilistic Models for Investment Planning*
+([arXiv:2511.13888](https://arxiv.org/abs/2511.13888)). A tractable probabilistic model (TPM) of the inadequacy event
+is fitted on simulated operation and embedded in a chance-constrained investment MILP. It is compared with
+sample average approximation (SAA) on three test systems:
+
+| System | Paper | Code |
+| --- | --- | --- |
+| GEP: solar-storage generation expansion | GEP | `case_a`, `experiments/case_a/` |
+| Garver 6-bus transmission expansion, DC and AC | Garver | `case_b`, `experiments/garver/`, `experiments/garver_ac/` |
+| IEEE RTS-24 transmission expansion, DC and AC | RTS-24 | `case_b.rts24`, `experiments/rts24/` |
+
+The four methods are TPM, TPM+ (TPM with a validated reliability margin), SAA, and SAA+ (conservative SAA). The models
+are built on [Open Energy Lab](https://github.com/nicosquare/open-energy-lab), which is pinned as the `oel` submodule
+and provides the `sp-tpm` package.
+
+This branch holds what the paper needs. The full development history is on
+`archive/development-unmaintained`, which also has the design notes, probes and ablations. That branch is unmaintained.
 
 ## Setup
 
+Python 3.12 and [uv](https://docs.astral.sh/uv/):
+
 ```bash
-git clone --recurse-submodules <this repo>
-# or, in an existing clone: git submodule update --init
-uv sync
+git clone --recurse-submodules https://github.com/nicosquare/tpm_for_investment_planning.git
+cd tpm_for_investment_planning
+uv sync --all-groups
 uv run pytest
 ```
 
-OEL is pinned as the `oel` submodule; `open-energy-lab` and
-`sp-tpm` are installed from it in editable mode. Optional groups: `gurobi`
-(`uv sync --group gurobi`, needs a license) and `notebook`.
+- **Gurobi.** The `gurobi` group installs `gurobipy` 13.0.2. The MILPs need a Gurobi license; academic licenses are
+  free.
+- **AC power flow.** The AC experiments solve an AC OPF in Pyomo (`acopf` group) with an Ipopt binary, for example
+  from conda-forge (`conda create -n ipopt -c conda-forge ipopt`). The binary is found through the `IPOPT` environment
+  variable, then `ipopt` on `PATH`, then `~/miniconda3/envs/ipopt/bin/ipopt`.
 
-## Case A pipeline
+## Reproducing the tables and figures (no solver, under a minute)
 
-Each stage is a separate command; outputs go to the git-ignored `data/`.
-
-```bash
-uv run case-a weather          # PVGIS TMY (network, once) -> monthly weather model
-uv run case-a demand           # demand model from the cached TMY
-uv run case-a study 20000 data/studies/reference --seed 1001
-uv run case-a reference data/studies/reference --output data/studies/reference_summary.csv
-uv run case-a fit TRAIN_DIR VAL_DIR DAYS OUTPUT_DIR [--trial T] [--components K]
-uv run case-a sweep TRAIN_DIR VAL_DIR OUTPUT_DIR --days 50,100 [--trials 0,1] [--max-gpus 3]
-```
-
-On the shared server, keep each job within 10 cores: launch with
-`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 taskset -c <10 cores>`.
-`case-a sweep` claims up to `--max-gpus` free GPUs as they become available,
-keeps them until its jobs are done, and pins each GPU worker to 3 of `--cores`.
-
-PVGIS is blocked on some networks; run `case-a weather` where it is reachable
-and copy `data/weather/` over.
-
-## Notebooks
+`results/data/` holds the aggregated results behind every generated table and figure, taken from the paper's runs.
+To build the assets from it:
 
 ```bash
-uv sync --group notebook            # add --group gurobi to also run MILP stages
-uv run jupyter lab notebooks/       # or pick .venv as the kernel in VS Code
+uv run python experiments/paper_assets/build.py      # -> results/assets/*.tex (pgfplots / tabular)
 ```
 
-Notebooks read the frozen outputs in `data/` and are committed with their
-outputs, so they can be read without rerunning. `uv sync` without `--group`
-removes the group's packages again.
+| Paper | Asset | Aggregate in `results/data/` |
+| --- | --- | --- |
+| Fig. 3 (GEP plans' inadequacy probability) | `fig_gep_grid.tex` | `gep_reference_summary.csv` |
+| Table II (trial outcomes by K and ε) | `tab_combined_main_preview.tex` | `decision_summary.csv`, `decision_pooled.csv`, `decisions.csv` |
+| Table III (matched comparison of feasible-plan counts) | `tab_mcnemar.tex` | `decisions.csv` |
+| Fig. 4 (Garver plans under DC and AC) | `fig_garver_frontier.tex` | `garver_ac_plans.csv` |
+| Fig. 5 (Garver-AC outcomes over ε) | `fig_garver_ac_outcomes.tex` | `garver_ac_decisions.csv` |
+| Table IV (AC-feasible plans) | `tab_ac_scored.tex` | `garver_ac_pooled.csv`, `rts_ac_pooled.csv` |
+| Table V (MILP encodings) | `tab_encoding.tex` | `encoding.csv` |
+| Fig. 6 (error of the learned probabilities) | `fig_error.tex` | `model_error.csv` |
+| Table VI (computational effort) | `tab_effort.tex` | `effort.csv`, `scaling.csv`, `*_simulation_timing.json` |
+| Fig. 7 (optimization time and MILP size against K) | `fig_scaling.tex` | `scaling.csv` |
 
+To aggregate again from a full run's outputs in `data/`, run `experiments/paper_assets/scaling.py`, then
+`experiments/paper_assets/results.py`, then `build.py`. These steps reproduce the files in `results/data/` byte for byte.
+
+## Reproducing the experiments
+
+Every experiment is simulated. The inputs are public weather and load data, and every output goes to the git-ignored
+`data/`. Run each command from the repository root as `uv run --all-groups python ...`. Each stage skips work whose
+output already exists, so a stopped stage can be run again.
+
+### 1. Inputs
+
+| Input | Where it goes | How |
+| --- | --- | --- |
+| Abu Dhabi PVGIS TMY (GEP) | `data/weather/` | `uv run case-a weather` (fetches from PVGIS) |
+| Pecan Street Mueller household load (GEP), [doi:10.17632/5vvffh53r5.2](https://doi.org/10.17632/5vvffh53r5.2) | `data/external/pecan-muller/MullerLoadData.mat` | download, then `uv run case-a demand` |
+| Husum hourly weather 2005-2023, PVGIS ERA5 (Garver, RTS-24) | `data/weather/husum_pvgis_hourly_2005_2023.json` | [PVGIS seriescalc](https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=54.4858&lon=9.0524&startyear=2005&endyear=2023&usehorizon=1&outputformat=json) |
+| German zonal load, OPSD time series 2020-10-06 (Garver, RTS-24) | `data/external/opsd/time_series_60min_singleindex.csv` | [Open Power System Data](https://data.open-power-system-data.org/time_series/2020-10-06/) |
+
+The RTS-24 network is PYPOWER's `case24_ieee_rts`, and the Garver network is in `case_b.garver`.
+
+### 2. Simulation, reference and fits, per system
+
+Each pipeline's docstring describes its stages (`--help` prints it). Run the stages in order:
+
+```bash
+python experiments/case_a/pipeline.py  pools | truth | fits
+python experiments/garver/pipeline.py  pools | truth | fits
+python experiments/rts24/pipeline.py   pools | truth | fits                  # loss weight w = 10, as in the paper
+python experiments/garver_ac/pipeline.py labels | fits | link               # after the Garver fits
+python experiments/rts24/ac/labels.py SHARD N WORKERS                       # AC labels, then:
+python experiments/rts24/pipeline.py   ac-fits
+```
+
+- **Pools** are simulated operation: every candidate plan on every training, validation and reference day.
+- **Truth** is a large-sample reference risk per plan, with Wilson intervals.
+- **Fits** train the TPM (C = 128 components, 6-hour blocks) for K = 10 to 1,000 in-sample scenarios. There are
+  30 trials per K, and each fit uses one GPU.
+
+### 3. Solve every MILP under one protocol
+
+```bash
+python experiments/solve/solve.py work 0-7     # one worker on 8 cores; start as many as the machines allow
+python experiments/solve/solve.py status
+```
+
+The queue holds every TPM MILP: each fit at each ε, plus the reliability margin's stricter levels. It also holds
+every SAA solve that plain and conservative SAA need, about 12,500 solves in all. Each runs with Gurobi, a
+3,600 s limit and 8 threads, one thread per physical core; the paper used AMD EPYC 7742 nodes. Workers on any
+number of machines share the queue through lock files. Only workers started with `big` take the RTS-24 SAA trials with
+K ≥ 200, which need 14+ GB of memory each.
+
+### 4. Selection and scoring
+
+```bash
+python experiments/case_a/pipeline.py  csaa-select | evaluate
+python experiments/garver/pipeline.py  csaa-select | evaluate
+python experiments/rts24/pipeline.py   score
+python experiments/garver_ac/pipeline.py truth | score
+python experiments/rts24/ac/truth.py N SHARD SHARDS WORKERS && python experiments/rts24/pipeline.py ac-score
+python experiments/margin/margin.py score a | score b | score rts24-864 | score b-ac | score rts24-ac
+python experiments/margin/margin.py score-ac b | score-ac rts24-864
+```
+
+Every decision is scored against the reference with the paper's three-way verdict: the Wilson 95% interval of the
+reference risk lies below ε, above ε, or contains it. For the AC references, `experiments/rts24/ac/reference_extensions.py`
+lists the plans whose verdict needs more reference days.
+
+### 5. Encodings and effort
+
+| Result | Command |
+| --- | --- |
+| Table V sizes and solve times (Garver, K = 1,000) | `taskset -c 0-7 python experiments/garver/encoding_protocol.py` |
+| Encoding error and the PWL over-estimate bound (Section III-C) | `python experiments/encoding/remeasure.py run`, then `summary` |
+| Simulation rates (Table VI) | `experiments/time_dc_simulation.py`, `experiments/rts24/time_simulation.py`, `experiments/time_ac_labels.py` |
+| SAA with a 24-hour limit (Table VI note) | `experiments/solve/beyond_budget.py list`, then `run INDEX CPUS` |
+
+The `.sbatch` files are the SLURM jobs we used. Adjust their partition and paths to your cluster.
+
+### Notebooks
+
+`notebooks/` holds executed analyses of the outputs in `data/`, one per topic. They are committed with their outputs,
+so they can be read without the data. To execute them again:
+
+```bash
+cd notebooks && uv run --all-groups jupyter nbconvert --to notebook --execute --inplace *.ipynb
+```
+
+## Layout
+
+```
+src/tpm_for_investment_planning/   models, simulation, MILPs (case_a: GEP; case_b: Garver, RTS-24, AC OPF; encoding)
+experiments/                        one folder per system, plus solve/, margin/, encoding/, paper_assets/
+results/data/                       aggregated results behind the paper's tables and figures
+notebooks/                          executed analyses
+tests/                              uv run pytest
+oel/                                Open Energy Lab (submodule)
+```
+
+## License
+
+See `LICENSE`.

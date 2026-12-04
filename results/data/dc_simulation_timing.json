@@ -1,0 +1,18 @@
+{
+ "host": "srv-01",
+ "cpus": [
+  25
+ ],
+ "garver": {
+  "days": 500,
+  "plans": 96,
+  "wall_seconds": 2424.5580563959666,
+  "seconds_per_scenario": 4.8491161127919336
+ },
+ "solar_storage": {
+  "days": 200,
+  "plans": 225,
+  "wall_seconds": 129.16767382621765,
+  "seconds_per_scenario": 0.6458383691310883
+ }
+}

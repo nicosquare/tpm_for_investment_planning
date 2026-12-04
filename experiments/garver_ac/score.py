@@ -1,4 +1,4 @@
-"""Score G1-AC over eps 0.01-0.10 (22-23 Oct): TPM-AC and TPM-DC with the canonical tie-break (tiebreak/{ac,dc}), and SAA-DC (DC campaign, 3 eps only) under AC truth (plans/*.csv, after the extension).
+"""Score Garver under AC over eps 0.01-0.10: TPM-AC, TPM-DC and SAA-DC under the AC reference (plans/*.csv).
 -> data/case_b/ac/eps_sweep_scores.csv, one row per (method, days, trial, eps)."""
 import glob, json
 from pathlib import Path
@@ -19,9 +19,9 @@ def decisions(pattern, method):
     return rows
 
 
-# Global protocol (9 Nov): TPM-AC and TPM-DC on the DC trial scenarios (protocol/{ac,dc}, K 10-1,000, the re-time's uncut
-# solves), SAA-DC and conservative SAA-DC (the DC campaign's decisions), Wilson three-way verdicts on the AC reference;
-# the optimum is the cheapest plan whose interval lies below eps. The earlier scorings are eps_sweep_scores-oct.csv.
+# TPM-AC and TPM-DC on the DC trial scenarios (protocol/{ac,dc}, K 10-1,000, solved by experiments/solve/solve.py),
+# SAA-DC and conservative SAA-DC (the DC campaign's decisions), Wilson three-way verdicts on the AC reference;
+# the optimum is the cheapest plan whose interval lies below eps.
 rows = decisions(str(ROOT / "protocol/ac/days-*/trial-*/milp-eps*.json"), "tpm-ac") + decisions(str(ROOT / "protocol/dc/days-*/trial-*/milp-eps*.json"), "tpm-dc") \
      + decisions("data/case_b/campaign/days-*/trial-*/saa-eps*.json", "saa-dc")
 for r in pd.read_csv("data/case_b/conservative_saa.csv", dtype={"plan": str}).to_dict("records"):

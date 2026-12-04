@@ -1,11 +1,14 @@
-"""Writes the paper's generated figures and tables into paper/assets/ from the aggregated frozen outputs.
+"""Writes the paper's generated figures and tables from the aggregated frozen outputs in results/data/, into paper/assets/
+when the paper's source is checked out there, else into results/assets/.
 
-Run the aggregation scripts first (scaling.py, results.py), then, from the repository root:
+results/data/ is tracked, so this runs on a fresh clone. To aggregate again from the campaigns, run scaling.py and
+results.py first. From the repository root:
 
   python3 experiments/paper_assets/build.py
 """
 import csv
 import json
+import os
 import math
 
 from tpm_for_investment_planning.case_a.study import option_cost
@@ -56,7 +59,7 @@ def fig_scaling(rows):
             r" ylabel={MILP constraints}, ylabel style={at={(axis description cs:-0.11,0.5)}, anchor=south}, " + xt
             + r", xticklabels={10,20,50,100,200,500,1{,}000}, xlabel={In-sample scenarios $K$}]"]
     out += scaling_series(rows, "constraints") + [r"\end{axis}", r"\end{tikzpicture}%"]
-    return HEADER.format(src="paper/assets/data/scaling.csv") + "\n".join(out) + "\n"
+    return HEADER.format(src="results/data/scaling.csv") + "\n".join(out) + "\n"
 
 
 def scaling_series(rows, column):
@@ -83,7 +86,7 @@ def fig_scaling_constraints(rows):
         out.append(rf"\addplot[{style}, line width=0.9pt, no marks] coordinates {{(1,1)}}; \addlegendentry{{\{name}}}")
     out.append(r"\addplot[mRef, saa line] coordinates {(1,1)}; \addlegendentry{\nmSAA} \addplot[mRef, tpm line] coordinates {(1,1)}; \addlegendentry{\nmTPM}")
     out += scaling_series(rows, "constraints") + [r"\end{axis}", r"\end{tikzpicture}"]
-    return HEADER.format(src="paper/assets/data/scaling.csv") + "\n".join(out) + "\n"
+    return HEADER.format(src="results/data/scaling.csv") + "\n".join(out) + "\n"
 
 
 def fig_error(rows):
@@ -101,7 +104,7 @@ def fig_error(rows):
                    + " ".join(f"({k},{v:.4f})" for k, v in band) + "} -- cycle;")
         out.append(rf"\addplot[{style}, line width=0.9pt, mark=*, mark size=1.4pt] coordinates {{{coords}}}; \addlegendentry{{\{name}}}")
     out += [r"\end{axis}", r"\end{tikzpicture}"]
-    return HEADER.format(src="paper/assets/data/model_error.csv") + "\n".join(out) + "\n"
+    return HEADER.format(src="results/data/model_error.csv") + "\n".join(out) + "\n"
 
 
 VERDICTS = [("optimal", "vOpt", "Feasible, optimal cost"), ("near_optimal", "vNear", "Feasible, up to 5\\% above optimal cost"),
@@ -164,7 +167,7 @@ def fig_feasible(rows, margin_systems, four=False):
             r"\path[use as bounding box]",
             r"    (trialFigureNW) rectangle (trialFigureSE |- trialLegend.south);",
             r"\end{tikzpicture}"]
-    return HEADER.format(src="paper/assets/data/decision_pooled.csv") + "\n".join(out)
+    return HEADER.format(src="results/data/decision_pooled.csv") + "\n".join(out)
 
 
 def fig_garver_frontier(plans):
@@ -206,7 +209,7 @@ def fig_garver_frontier(plans):
             r"    ([xshift=-1cm]garverCost.south west |- garverCostBottom)",
             r"    rectangle ([xshift=0.2cm,yshift=0.6cm]garverCost.north east);",
             r"\end{tikzpicture}%"]
-    return HEADER.format(src="paper/assets/data/garver_ac_plans.csv") + "\n".join(out) + "\n"
+    return HEADER.format(src="results/data/garver_ac_plans.csv") + "\n".join(out) + "\n"
 
 
 AC_METHODS = (("tpm-ac", "tpm", r"\nmTPMac"), ("tpm-dc", "tpmdc", r"\nmTPMdc"), ("saa-dc", "saa", r"\nmSAAdc"),
@@ -280,7 +283,7 @@ def fig_garver_ac_outcomes(decisions):
             r"\node[anchor=north, font=\footnotesize] at ([yshift=-0.42cm]$(group c1r4.south west)!0.5!(group c3r4.south east)$) {Allowed inadequacy probability $\varepsilon$ (\%)};",
             r"\node[rotate=90, anchor=south, font=\footnotesize] at ([xshift=-1.0cm]$(group c1r1.north west)!0.5!(group c1r4.south west)$) {Share of trials (\%)};",
             r"\end{tikzpicture}%", ""]
-    return HEADER.format(src="paper/assets/data/garver_ac_decisions.csv") + "\n".join(out) + "\n"
+    return HEADER.format(src="results/data/garver_ac_decisions.csv") + "\n".join(out) + "\n"
 
 
 def chain(segments):
@@ -366,7 +369,7 @@ def fig_gep_grid(rows):
             r"\path[use as bounding box]",
             r"    (solarFigureNW) rectangle (solarFigureSE |- solarXLabel.south);",
             r"\end{tikzpicture}%"]
-    return HEADER.format(src="data/studies/reference_summary.csv") + "\n".join(out) + "\n"
+    return HEADER.format(src="results/data/gep_reference_summary.csv") + "\n".join(out) + "\n"
 
 
 EPS_GRID = (0.01, 0.05, 0.10)
@@ -411,7 +414,7 @@ def tab_decisions(pooled, margin_systems):
         if k < len(SYSTEMS) - 1:
             lines.append(r"\midrule")
     lines += [r"\bottomrule", r"\end{tabular}"]
-    return HEADER.format(src="paper/assets/data/decision_pooled.csv") + "\n".join(lines) + "\n"
+    return HEADER.format(src="results/data/decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
 def zero_cell(r):
@@ -469,7 +472,7 @@ def tab_mcnemar(decisions):
         for i, (blabel, band) in enumerate(((r"$\le100$", lambda k: k <= 100), (r"$\ge200$", lambda k: k >= 200))):
             lines.append(f"    {label if i == 0 else ''} & {blabel} & " + " & ".join(cell(s_, e, a, b, band) for s_, e in cols) + r"\\")
     lines += [r"    \bottomrule", r"    \end{tabular*}"]
-    return HEADER.format(src="paper/assets/data/decisions.csv") + "\n".join(lines) + "\n"
+    return HEADER.format(src="results/data/decisions.csv") + "\n".join(lines) + "\n"
 
 def tab_combined(summary, pooled, optima):
     """Trials with a feasible plan per K, method and eps for the three DC systems, with feasible shares and median
@@ -506,7 +509,7 @@ def tab_combined(summary, pooled, optima):
                   "    Median extra cost & " + " & ".join(pct(v) + (r"\%" if pct(v) != "--" else "") for v in extra) + r"\\"]
         lines.append(r"    \midrule" if n < len(SYSTEMS) - 1 else r"    \bottomrule")
     lines += TAB_COMBINED_NOTE  # the dagger is explained in the float's note
-    return HEADER.format(src="paper/assets/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
+    return HEADER.format(src="results/data/decision_summary.csv and decision_pooled.csv") + "\n".join(lines) + "\n"
 
 
 TAB_AC_HEAD = ['    \\begin{tabular*}{\\columnwidth}{@{\\extracolsep{\\fill}}l*{6}{r}@{}}', '    \\toprule', '    & \\multicolumn{3}{c}{\\nmGarver} & \\multicolumn{3}{c}{\\nmRTS}\\\\', '    \\cmidrule(lr){2-4}\\cmidrule(l){5-7}', '    $\\varepsilon$ & 1\\% & 5\\% & 10\\% & 1\\% & 5\\% & 10\\%\\\\', '    \\midrule']  # content only: the float is paper/floats/tab_ac_scored.tex
@@ -528,7 +531,7 @@ def tab_ac_scored(ac):
                     none = all(num(x["feasible"]) == 0 for x in ac[system] if abs(num(x["eps"]) - float(e)) < 1e-9)  # no method can be AC-feasible
                     cells.append(rf"{100 * num(r['feasible']):.0f}\%" + (r"$^\dagger$" if none else ""))
             rows.append(rf"    \{dict((k, l) for k, _, l in AC_METHODS)[m][1:]} & " + " & ".join(cells) + r"\\")
-    return HEADER.format(src="paper/assets/data/garver_ac_pooled.csv and rts_ac_pooled.csv") + "\n".join(TAB_AC_HEAD + rows + TAB_AC_NOTE) + "\n"
+    return HEADER.format(src="results/data/garver_ac_pooled.csv and rts_ac_pooled.csv") + "\n".join(TAB_AC_HEAD + rows + TAB_AC_NOTE) + "\n"
 
 
 def tab_encoding(rows):
@@ -541,7 +544,7 @@ def tab_encoding(rows):
         lines.append((rf"{label} & {num(r['abs_error']):.3f} & {100 * num(r['rel_error_near_eps']):.1f}\% & {num(r['constraints']):,.0f} & {int(num(r['variables']) + 0.5):,}"
                       rf" & {num(r['binaries']):,.0f} & {num(r['solve_median_s']):.1f}\\").replace(",", r"{,}"))
     lines += [r"\bottomrule", r"\end{tabular*}"]
-    return HEADER.format(src="paper/assets/data/encoding.csv") + "\n".join(lines) + "\n"
+    return HEADER.format(src="results/data/encoding.csv") + "\n".join(lines) + "\n"
 
 
 def tab_ac(garver, rts):
@@ -561,7 +564,7 @@ def tab_ac(garver, rts):
         if name == r"\nmCaseG":
             lines.append(r"\midrule")
     lines += [r"\bottomrule", r"\end{tabular}"]
-    return HEADER.format(src="paper/assets/data/garver_ac_pooled.csv and rts_ac_pooled.csv") + "\n".join(lines) + "\n"
+    return HEADER.format(src="results/data/garver_ac_pooled.csv and rts_ac_pooled.csv") + "\n".join(lines) + "\n"
 
 
 def tab_by_k(rows, system, first_column):
@@ -593,13 +596,13 @@ def tab_by_k(rows, system, first_column):
     lines.append("Total & " + " & ".join(f"{a}/{b}" for a, b in pairs) + r"\\")
     lines.append("Rate & " + " & ".join(rf"\textcolor{{{c}}}{{{100 * a / b:.0f}\%}}" for (a, b), c in zip(pairs, colour)) + r"\\")
     lines += [r"\bottomrule", r"\end{tabular*}"]
-    return HEADER.format(src="paper/assets/data/decision_summary.csv") + "\n".join(lines) + "\n"
+    return HEADER.format(src="results/data/decision_summary.csv") + "\n".join(lines) + "\n"
 
 
 SHORT = {"A": r"\nmGEP", "G": r"\nmGarver", "R": r"\nmRTS"}
-DC_SIM = json.load(open("data/experiments/dc_simulation_timing.json"))  # experiments/time_dc_simulation.py, one core
+DC_SIM = json.load(open("results/data/dc_simulation_timing.json"))  # experiments/time_dc_simulation.py, one core
 SIM_S = {"A": DC_SIM["solar_storage"]["seconds_per_scenario"], "G": DC_SIM["garver"]["seconds_per_scenario"],  # s per scenario, all plans
-         "R": json.load(open("data/case_b/rts24-864/simulation_timing.json"))["seconds_per_scenario"]}  # experiments/rts24/time_simulation.py
+         "R": json.load(open("results/data/rts24_simulation_timing.json"))["seconds_per_scenario"]}  # experiments/rts24/time_simulation.py
 
 
 def tab_effort(rows, scaling):
@@ -620,29 +623,31 @@ def tab_effort(rows, scaling):
         lines.append(rf"{SHORT[system]} & {SIM_S[system]:.2g} & {get(system, 1000, 'fit_s'):.0f} & {get(system, 1000, 'tpm_milp_s'):.0f}"
                      rf" & {t(system, 50)} & {t(system, 200)} & {t(system, 1000)}\\")
     lines += [r"\bottomrule", r"\end{tabular*}"]
-    return HEADER.format(src="paper/assets/data/effort.csv") + "\n".join(lines) + "\n"
+    return HEADER.format(src="results/data/effort.csv") + "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":
-    D = "paper/assets/data/"
+    D = "results/data/"
+    ASSETS = "paper/assets/" if os.path.isdir("paper/assets") else "results/assets/"
+    os.makedirs(ASSETS, exist_ok=True)
     scaling = read(D + "scaling.csv")
-    open("paper/assets/fig_scaling.tex", "w").write(fig_scaling(scaling))
+    open(ASSETS + "fig_scaling.tex", "w").write(fig_scaling(scaling))
     pooled = read(D + "decision_pooled.csv")
     margin = {r["system"] for r in pooled if r["method"] == "tpm-m"}
-    open("paper/assets/fig_error.tex", "w").write(fig_error(read(D + "model_error.csv")))
-    open("paper/assets/fig_garver_frontier.tex", "w").write(fig_garver_frontier(read(D + "garver_ac_plans.csv")))
-    open("paper/assets/fig_garver_ac_outcomes.tex", "w").write(fig_garver_ac_outcomes(read(D + "garver_ac_decisions.csv")))  # Fig. 5
+    open(ASSETS + "fig_error.tex", "w").write(fig_error(read(D + "model_error.csv")))
+    open(ASSETS + "fig_garver_frontier.tex", "w").write(fig_garver_frontier(read(D + "garver_ac_plans.csv")))
+    open(ASSETS + "fig_garver_ac_outcomes.tex", "w").write(fig_garver_ac_outcomes(read(D + "garver_ac_decisions.csv")))  # Fig. 5
     by_k = read(D + "decision_summary.csv")
     optima = {}  # DC reference optimum per system and eps (model units); None: no reference-feasible plan
     for r in read(D + "decisions.csv"):
         e = next(x for x in EPS if abs(float(x) - float(r["eps"])) < 1e-9)
         optima[r["system"], e] = None if r["optimum"] in ("", "nan") else float(r["optimum"])
-    open("paper/assets/tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, optima))
-    open("paper/assets/tab_mcnemar.tex", "w").write(tab_mcnemar(read(D + "decisions.csv")))  # Table III
-    open("paper/assets/tab_ac_scored.tex", "w").write(tab_ac_scored({"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}))
-    open("paper/assets/tab_encoding.tex", "w").write(tab_encoding(read(D + "encoding.csv")))
-    open("paper/assets/tab_effort.tex", "w").write(tab_effort(read(D + "effort.csv"), scaling))
-    gep = read("data/studies/reference_summary.csv")
+    open(ASSETS + "tab_combined_main_preview.tex", "w").write(tab_combined(by_k, pooled, optima))
+    open(ASSETS + "tab_mcnemar.tex", "w").write(tab_mcnemar(read(D + "decisions.csv")))  # Table III
+    open(ASSETS + "tab_ac_scored.tex", "w").write(tab_ac_scored({"G": read(D + "garver_ac_pooled.csv"), "R": read(D + "rts_ac_pooled.csv")}))
+    open(ASSETS + "tab_encoding.tex", "w").write(tab_encoding(read(D + "encoding.csv")))
+    open(ASSETS + "tab_effort.tex", "w").write(tab_effort(read(D + "effort.csv"), scaling))
+    gep = read("results/data/gep_reference_summary.csv")
     for r in gep:  # costs at the current prices (case_a.study), not the stored column
         r["cost"] = str(option_cost(r["battery_option_id"]) + option_cost(r["solar_option_id"]))
-    open("paper/assets/fig_gep_grid.tex", "w").write(fig_gep_grid(gep))
+    open(ASSETS + "fig_gep_grid.tex", "w").write(fig_gep_grid(gep))

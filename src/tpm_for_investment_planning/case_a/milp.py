@@ -3,8 +3,7 @@
 minimize battery cost + PV cost  s.t.  P(y = 1 | battery, solar) <= eps
 
 The mixture enters through sp-tpm's categorical log-ratio graphs (9-point
-piecewise-linear exp/log per component, Gurobi), as in tpm_for_sp's
-newsvendor_tpm/compiler.py: denominator = log mixture weights with the
+piecewise-linear exp/log per component, Gurobi): denominator = log mixture weights with the
 Gaussian and event columns marginalized, numerator = denominator + log
 P(y = 1 | component), and one log table per decision.
 """

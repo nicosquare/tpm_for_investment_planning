@@ -1,6 +1,6 @@
 """Case B TPM: a categorical/Gaussian mixture over (circuit counts, failure day, the day's wind and demand).
 
-Same recipe as Case A (tpm_for_sp's fixed shallow mixture, joint MLE, checkpoint with the
+Same recipe as Case A (a fixed shallow mixture, joint MLE, checkpoint with the
 lowest validation risk error); the loop is Case B's own (training loops stay project-side).
 Rows: one per (pool day, plan) from `case-b study` job files. The two daily summaries are
 recomputed exactly from the weather and the job's load draw (seed * 10,000 + chunk), at a block resolution:

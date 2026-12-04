@@ -54,7 +54,7 @@ def evaluate(out, reference_csv) -> pd.DataFrame:
         r = json.loads(path.read_text())
         plan = r.get("milp", {}).get("plan") if method == "tpm" else r.get("plan")
         p = float(reference[plans.index(plan)]) if plan else None
-        eps = float(path.stem.rsplit("-eps", 1)[1])  # re-timed SAA files store the solver's alpha = (count + 0.5) / K as eps
+        eps = float(path.stem.rsplit("-eps", 1)[1])  # SAA files solved per failure-day count store the solver's alpha = (count + 0.5) / K as eps
         rows.append(dict(days=int(path.parent.parent.name[5:]), trial=int(path.parent.name[6:]), eps=eps, method=method,
                          status=r["status"], solve_seconds=r["solve_seconds"], gap=r.get("gap"),
                          plan="".join(str(plan[c]) for c in garver.CANDIDATES) if plan else None,

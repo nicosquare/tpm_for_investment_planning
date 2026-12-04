@@ -1,13 +1,13 @@
-"""RTS-24 campaign (26 Oct; notes/case_b_rts24_design.md). Stages (run from the repo root; experiments/rts24/pipeline.py drives them):
+"""RTS-24 campaign, DC. Stages (run from the repo root; experiments/rts24/pipeline.py drives them):
   fits SHARD N      TPM C = 128 at K in SIZES, trials 0-29 (trial 0: the first K days, t: a seed-t draw), one process
-                    per GPU; checkpoint on the 2,000-day validation pool -> campaign/days-K/trial-t/
-  milps SHARD N     MILPs with group cuts and tie-break at the three eps
-  saa SHARD N       plain and conservative SAA (alpha in {eps/4, eps/2, eps}, validated on K independent validation
-                    days, seed 1000 + t) on the same training days; 10 trials up to 100 days, 5 beyond; 1-hour limit
-  score             every decision against the exact truth (all 6,938 days, load draw 0) -> campaign/scores.csv
+                    per GPU; checkpoint on the 2,000-day validation pool -> campaign-w<w>/days-K/trial-t/
+  score             every decision against the exact reference (all 6,938 days, load draw 0) -> campaign-w<w>/scores.csv
+The TPM MILPs and the plain and conservative SAA solves (alpha in {eps/4, eps/2, eps}, validated on K independent
+validation days, seed 1000 + t; 30 trials up to 100 days, 5 beyond) are run by experiments/solve/solve.py, which reads
+training_days and inputs from here. SAA results are in campaign/ (SAA does not depend on w).
 Pools: train-s10 (2,000 days), val-s20 (2,000 days), truth-s0 (6,938 days), every plan on every day.
-W=<w> (env): TPM fits and MILPs with joint NLL + w x conditional NLL of failure (26 Oct, w = 10 canonical for RTS-24:
-joint MLE alone drifts from accurate risks, see notes) in campaign-w<w>/; SAA always in campaign/, scored with them."""
+W=<w> (env): TPM fits with the loss joint NLL + w x conditional NLL of inadequacy (w = 10 in the paper: joint MLE alone
+drifts from accurate risks on RTS-24) in campaign-w<w>/."""
 import json, os, sys
 from pathlib import Path
 
@@ -78,38 +78,6 @@ if __name__ == "__main__":
                                                           uncertainty="6h", widths=list(rts24.WIDTHS), device=device,
                                                           fit_seconds=time.perf_counter() - started, selected=best, history=history), indent=1))
             print(out, best, flush=True)
-    elif stage == "milps":
-        from tpm_for_investment_planning.case_b.milp import solve
-        for k, t in jobs(lambda k: range(30), shard):
-            folder = OUT / f"days-{k}" / f"trial-{t}"
-            for eps in EPS:
-                path = folder / f"milp-eps{eps:g}.json"
-                if (folder / "fit.json").exists() and not path.exists():
-                    r = solve(folder, eps, threads=3, cuts=True)
-                    path.write_text(json.dumps(r, indent=1))
-                    print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
-    elif stage == "saa":
-        from tpm_for_investment_planning.case_b import saa
-        net = rts24.transition()
-        val_days = []
-        for chunk in range(4):
-            val_days += [(20, d) for d in rts24.day_summaries(20, chunk).index]
-        for k, t in jobs(lambda k: range(10) if k <= 100 else range(5), shard):
-            folder = SAA_OUT / f"days-{k}" / f"trial-{t}"  # SAA does not depend on w
-            if all((folder / f"{name}-eps{eps:g}.json").exists() for name in ("saa", "saac") for eps in EPS):
-                continue
-            loads, avail = inputs(training_days(k, t), 10)
-            pick = np.random.default_rng(1000 + t).choice(len(val_days), k, replace=False)
-            val_loads, val_avail = inputs([val_days[i] for i in sorted(pick)], 20)
-            solved = {}
-            folder.mkdir(parents=True, exist_ok=True)
-            for eps in EPS:
-                r = saa.conservative(loads, None, val_loads, val_avail, eps, solved=solved, net=net, availability=avail,
-                                     threads=9, time_limit=3600.0)
-                plain = solved[int(np.floor(eps * k + 1e-9))]
-                (folder / f"saa-eps{eps:g}.json").write_text(json.dumps(plain, indent=1, default=str))
-                (folder / f"saac-eps{eps:g}.json").write_text(json.dumps(r, indent=1, default=str))
-                print(folder, eps, plain["status"], round(plain["solve_seconds"]), (r["choice"] or {}).get("cost"), flush=True)
     elif stage == "score":
         from tpm_for_investment_planning.case_a.evaluate import wilson
         truth = rts24.load_pool(ROOT / "truth-s0").groupby("config_index").failure.agg(["sum", "size"]).reindex(range(len(PLANS)))

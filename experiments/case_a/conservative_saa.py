@@ -1,17 +1,14 @@
-"""Case A conservative SAA (decided 29 Oct; notes/experiments.md sections 0.0, 0.4), as Garver's
-(experiments/garver/conservative_saa.py): Luedtke & Ahmed (2008), alpha chosen as in Pagnoncelli, Ahmed & Shapiro (2009).
-For eps in {0.01, 0.05, 0.10}, SAA is solved at alpha in {eps/4, eps/2, eps} on the campaign's training days
-(case_a.model.training_days, the days of the TPM and SAA); each candidate design's shortfall rate is measured on K
-validation days (data/studies/val-s2001, every design labelled; numpy default_rng(1000 + trial), as experiments/margin),
-and the cheapest design whose rate is <= eps is kept (ties: lower rate); none passes -> no plan.
-SAA depends on alpha only through floor(alpha K), the shortfall days it allows, so each count is solved once: counts the
-canonical campaign solved (saa-eps*.json) are reused, the rest go to CAMPAIGN/days-K/trial-t/saa-f<count>.json (Gurobi,
-1 h, 9 threads, as the campaign's SAA).
-  conservative_saa.py solve SHARD N [K T]   the missing counts (optionally one K and trial only)
-  conservative_saa.py select                -> CAMPAIGN/conservative_saa.csv (one row per K, trial, eps: the design kept,
-                                              its validation and reference rates, verdict, cost gap)
+"""GEP conservative SAA (Luedtke & Ahmed 2008; alpha chosen as in Pagnoncelli, Ahmed & Shapiro 2009), as Garver's
+(experiments/garver/conservative_saa.py). For eps in {0.01, 0.05, 0.10}, SAA is solved at alpha in {eps/4, eps/2, eps}
+on the training days of each trial (case_a.model.training_days, the days of the TPM and SAA); each candidate design's
+inadequacy rate is measured on K validation days (data/studies/val-s2001, numpy default_rng(1000 + trial)), and the
+cheapest design whose rate is <= eps is kept (ties: lower rate); none passes -> no plan.
+SAA depends on alpha only through floor(alpha K), so each count is one MILP, solved by experiments/solve/solve.py
+(CAMPAIGN/days-K/trial-t/saa-eps<eps>.json or saa-f<count>.json).
+  conservative_saa.py select   -> CAMPAIGN/conservative_saa.csv (one row per K, trial, eps: the design kept, its
+                                  validation and reference rates, verdict, cost gap)
 """
-import json, math, sys
+import json, math
 from pathlib import Path
 
 import numpy as np
@@ -20,11 +17,11 @@ import pandas as pd
 from tpm_for_investment_planning.case_a.study import option_cost
 
 CAMPAIGN, TRAIN, VAL = Path("data/fits/sweep-6h-k128-pool10k"), "data/studies/train-s13-10k", "data/studies/val-s2001"
-EPS, DAYS = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)  # global protocol (8 Nov): K 10-1,000
+EPS, DAYS = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)
 
 
 def trials(k):
-    return range(30) if k <= 100 else range(5)  # 30 trials up to K = 100, 5 beyond (global protocol)
+    return range(30) if k <= 100 else range(5)  # 30 trials up to K = 100, 5 beyond
 
 
 def count(alpha, k):
@@ -32,7 +29,7 @@ def count(alpha, k):
 
 
 def sources(k, t):
-    """shortfall-day count -> result file: the campaign's saa-eps files first, then this run's."""
+    """inadequate-day count -> result file: saa-eps<eps> where the count is some eps's own, else saa-f<count>."""
     folder = CAMPAIGN / f"days-{k}/trial-{t}"
     found = {count(e, k): folder / f"saa-eps{e:g}.json" for e in EPS}
     for e in EPS:
@@ -41,23 +38,8 @@ def sources(k, t):
     return found
 
 
-def solve(jobs):
-    from tpm_for_investment_planning.case_a import saa_milp
-    from tpm_for_investment_planning.case_a.model import training_days
-    inst = saa_milp.instance(TRAIN)
-    for k, t in jobs:
-        missing = {c: p for c, p in sources(k, t).items() if not p.exists()}
-        if not missing:
-            continue
-        load, pv = saa_milp.scenario_inputs(TRAIN, training_days(TRAIN, k, t))
-        for c, path in missing.items():
-            result = saa_milp.solve(load, pv, (c + 0.5) / k, inst, threads=9)  # any alpha with floor(alpha k) = c
-            path.write_text(json.dumps(dict(result, failure_days_allowed=c), indent=1))
-            print(f"{path} status={result['status']} {result['solve_seconds']:.0f}s", flush=True)
-
-
 def validation():
-    """(validation day x design shortfall table, reference keyed by design, optimum cost per eps)."""
+    """(validation day x design inadequacy table, reference keyed by design, optimum cost per eps)."""
     import pyarrow.dataset as ds
     v = ds.dataset(f"{VAL}/shards", format="parquet").to_table(
         columns=["sample_id", "battery_option_id", "solar_option_id", "shortfall_ratio_exceeds_threshold"]).to_pandas()
@@ -101,9 +83,4 @@ def select():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "solve":
-        shard, n = int(sys.argv[2]), int(sys.argv[3])
-        jobs = [(int(sys.argv[4]), int(sys.argv[5]))] if len(sys.argv) > 4 else [(k, t) for k in DAYS for t in trials(k)][shard::n]
-        solve(jobs)
-    else:
-        select()
+    select()

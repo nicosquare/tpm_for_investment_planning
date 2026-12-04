@@ -212,7 +212,7 @@ def garver_day(plan: dict[str, int], seed: int, position: int) -> dict:
 
 
 # Ipopt (28 Oct): PYPOWER's interior point (PIPS) leaves about 12% of RTS-24 hours unconverged, and changing the model
-# moves the failures around rather than removing them (experiments/rts24/ac/diagnose.py), the signature of the solver.
+# moves the failures around rather than removing them, the signature of the solver.
 # The same case dictionary, solved as a polar-form AC OPF in Pyomo with Ipopt (binary from conda-forge; path from the
 # IPOPT environment variable, else `ipopt` on PATH, else the ipopt conda environment).
 IPOPT_DEFAULT = Path.home() / "miniconda3/envs/ipopt/bin/ipopt"

@@ -6,7 +6,7 @@ conservative SAA: validation pool, seed 1000 + trial; Case A: all 1,000 when K >
 simulation is needed. Fits: the canonical campaigns (Case A and Garver joint MLE, RTS-24 w = 10), all trials.
 CASE rts24 is the 1,536-plan (DC-pre-screened) record; rts24-864 the paper's 864-plan instance (DC campaign, 2 Nov).
 CASE b-ac and rts24-ac (9 Nov): TPM-AC, validated on the same draws with AC labels, scored on the AC reference.
-  milps CASE SHARD N   the extra MILPs (alpha = eps/4, eps/2) -> FIT/milp-alpha<alpha>.json
+The MILPs at alpha = eps/4 and eps/2 (FIT/milp-alpha<alpha>.json) are solved by experiments/solve/solve.py.
   score CASE           -> data/margin/CASE.csv (one row per K, trial, eps: the margin's plan, verdict, cost gap)
   score-ac CASE        TPM-DC with margin under AC (9 Nov): the DC margin's plans of CASE (b, rts24-864), validated on DC labels,
                        scored on the AC reference -> data/margin/CASE-dc-ac.csv
@@ -34,14 +34,6 @@ RTS24 = {"rts24": ("data/case_b/rts24", "CANDIDATES_DC"), "rts24-864": ("data/ca
 
 def folders(case):
     return sorted(glob.glob(f"{FITS[case]}/days-*/trial-*/fit.json"))
-
-
-def solver(case):
-    if case == "a":
-        from tpm_for_investment_planning.case_a.milp import solve
-    else:
-        from tpm_for_investment_planning.case_b.milp import solve
-    return solve
 
 
 def candidate(case, folder, alpha):
@@ -153,19 +145,7 @@ if __name__ == "__main__":
     if stage == "score-ac":
         score_ac(case)
         sys.exit()
-    if stage == "milps":
-        shard, n = int(sys.argv[3]), int(sys.argv[4])
-        solve = solver(case)
-        alphas = sorted({round(f * e, 6) for e in eps_of(case) for f in FRACTIONS} - set(eps_of(case)))
-        for f in folders(case)[shard::n]:
-            folder = Path(f).parent
-            for alpha in alphas:
-                path = folder / f"milp-alpha{alpha:g}.json"
-                if not path.exists():
-                    r = solve(folder, alpha, threads=8, time_limit=3600.0, cuts=False, numeric_focus=3)  # global protocol (8 Nov)
-                    path.write_text(json.dumps(r, indent=1))
-                    print(path, r["status"], round(r["solve_seconds"], 1), flush=True)
-    elif stage == "score":
+    if stage == "score":
         fail, truth, optimum = validation(case)
         rows = []
         for f in folders(case):

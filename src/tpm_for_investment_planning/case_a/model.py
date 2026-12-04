@@ -1,7 +1,6 @@
 """Case A fixed-structure TPM: a categorical/Gaussian mixture fitted by joint MLE.
 
-Recipe from tpm_for_sp (newsvendor_tpm/training.py, fit_profit50_rows): one sum
-over K products with one leaf per column, Lloyd initialization, Adam with a
+One sum over C products with one leaf per column, Lloyd initialization, Adam with a
 per-update cosine learning rate, and the checkpoint with the lowest validation
 error kept. Columns: battery option, solar option, event y (categorical), daily
 GHI and daily site load (Gaussian; the day's uncertainty summary).

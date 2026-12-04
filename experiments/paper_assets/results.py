@@ -2,12 +2,14 @@
 
 Reads the canonical campaigns of the three test systems (the same files the notebooks in notebooks/ read), scores every
 decision with the paper's three-way verdict (Wilson 95% interval of the large-sample reference estimate below, above or
-containing eps; the optimum is the cheapest plan whose interval lies below eps) and writes paper/assets/data/*.csv.
+containing eps; the optimum is the cheapest plan whose interval lies below eps) and writes results/data/*.csv (with copies of the
+simulation timings and the GEP reference that build.py also reads).
 No model is fitted or solved. Run from the repository root:
 
   uv run python experiments/paper_assets/results.py
 """
 import ast
+import shutil
 import glob
 import json
 import re
@@ -20,7 +22,7 @@ from tpm_for_investment_planning.case_a.evaluate import wilson
 
 from tpm_for_investment_planning.case_a.study import option_cost
 
-OUT = Path("paper/assets/data")
+OUT = Path("results/data")
 EPS, GRID = (0.01, 0.05, 0.10), (10, 20, 50, 100, 200, 500, 1000)  # the global protocol's K (notes/experiments.md 0.0)
 A, G, R = Path("data/fits/sweep-6h-k128-pool10k"), Path("data/case_b"), Path("data/case_b/rts24-864")
 TO_PAPER = {"safe": "feasible", "unsafe": "infeasible", "indistinguishable": "undetermined", "indist.": "undetermined"}
@@ -167,8 +169,8 @@ def model_error():
 
 
 def encoding():
-    """Encoding error of every encoding on every system (K in GRID, 30 fits each; RTS-24 from encoding.risk_table("rts24",
-    ...), no solver). Size and solve time: Garver's encoding sweep under the protocol (experiments/garver/encoding_protocol.py,
+    """Encoding error of every encoding on every system (K in GRID, 30 fits each; encoding.risk_table through
+    experiments/encoding/remeasure.py, no solver). Size and solve time: Garver's encoding sweep under the protocol (experiments/garver/encoding_protocol.py,
     K = 1,000, 10 fits, three eps), the one system the study covers; PWL9 of the other two from their protocol solves."""
     enc = ["max", "pwl3", "pwl5", "pwl9", "pwl17"]
     sweep = pd.DataFrame([dict(enc=Path(f).stem.split("-eps")[0], s=r["solve_seconds"], status=r["status"], **r["size"])
@@ -176,8 +178,8 @@ def encoding():
     assert sweep.groupby("enc").size().eq(30).all() and set(sweep.enc) == set(enc) and (sweep.status != 9).all()
     sweep = sweep.groupby("enc").median(numeric_only=True)
     rows = []
-    for system, name, root in (("A", "case_a", A), ("G", "case_b", G / "campaign"), ("R", "rts24", R / "campaign-w10")):
-        t = pd.read_csv(f"data/experiments/encoding/{name}_risks.csv")
+    for system, name, root in (("A", "gep_dc", A), ("G", "garver_dc", G / "campaign"), ("R", "rts24_dc", R / "campaign-w10")):
+        t = pd.read_csv(f"data/experiments/encoding/remeasure/{name}_risks.csv")  # experiments/encoding/remeasure.py run
         t = t[t.days.isin(GRID)]
         assert t.groupby("days").trial.nunique().eq(30).all() and t.days.nunique() == len(GRID)
         pwl9 = [json.load(open(f)) for trial in range(10) for f in glob.glob(str(root / f"days-1000/trial-{trial}/milp-eps*.json"))]
@@ -294,3 +296,7 @@ if __name__ == "__main__":
         pairs = (("tpm-ac", "tpm-dc"), ("tpm-ac", "saa-dc"), ("tpm-ac-m", "saa-c-dc"), ("tpm-ac-m", "tpm-dc-m"))
         print(paired(frame[frame.eps.isin(EPS)], pairs, f"{name}_paired").round(4).to_string())
     print(effort().round(1).to_string())
+    for src, name in (("data/experiments/dc_simulation_timing.json", "dc_simulation_timing.json"),
+                      ("data/case_b/rts24-864/simulation_timing.json", "rts24_simulation_timing.json"),
+                      ("data/studies/reference_summary.csv", "gep_reference_summary.csv")):
+        shutil.copy(src, OUT / name)

@@ -1,8 +1,8 @@
 """Solve time and model size of the TPM MILP and of SAA against the number of training scenarios K, per case.
 
-Reads the frozen solve results of the canonical campaigns (milp-eps*.json: TPM with cuts and verification;
+Reads the frozen solve results of the canonical campaigns (milp-eps*.json: TPM under the solve protocol;
 saa-eps*.json: SAA with its tie-break), pools the three epsilon levels and the trials, and writes
-paper/assets/data/scaling.csv. No model is built or solved. Run from the repository root:
+results/data/scaling.csv. No model is built or solved. Run from the repository root:
 
   python3 experiments/paper_assets/scaling.py
 """
@@ -40,7 +40,7 @@ for case, (tpm_dir, saa_dir) in CASES.items():
                              seconds_min=round(min(sec), 2), seconds_max=round(max(sec), 2),
                              at_limit=round(sum(x[1] for x in v) / len(v), 3),
                              variables=int(st.median(x[2] for x in v)), constraints=int(st.median(x[3] for x in v))))
-with open("paper/assets/data/scaling.csv", "w", newline="") as f:
+with open("results/data/scaling.csv", "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=list(rows[0]))
     w.writeheader()
     w.writerows(rows)
