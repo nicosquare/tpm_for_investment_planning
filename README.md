@@ -23,8 +23,9 @@ This branch holds what the paper needs. The full development history is on
 Python 3.12 and [uv](https://docs.astral.sh/uv/):
 
 ```bash
-git clone --recurse-submodules https://github.com/nicosquare/tpm_for_investment_planning.git
+git clone https://github.com/nicosquare/tpm_for_investment_planning.git
 cd tpm_for_investment_planning
+git submodule update --init oel        # not recursive: OEL's own submodules are not needed
 uv sync --all-groups
 uv run pytest
 ```
