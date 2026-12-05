@@ -1,6 +1,10 @@
 import numpy as np
+import pytest
 
 from tpm_for_investment_planning.case_b import demand, inputs, network, rts24
+
+needs_inputs = pytest.mark.skipif(not (demand.OPSD.exists() and inputs.HOURLY.exists()),
+                                  reason="needs the OPSD load and Husum weather files in data/")
 
 
 def test_fang_hill_tables_match_the_pypower_case():
@@ -15,6 +19,7 @@ def test_fang_hill_tables_match_the_pypower_case():
     assert all(name in net.corridors for name in rts24.PUBLISHED)
 
 
+@needs_inputs
 def test_reinforcing_the_published_corridors_reduces_shedding():
     net, weather = rts24.network(), inputs.weather_days()
     days = np.argsort(weather["temperature"].mean(axis=1).to_numpy())[:5]  # the coldest days: highest load
@@ -34,6 +39,7 @@ def test_transition_scenario_and_candidates():
     assert np.prod([m + 1 for m in rts24.CANDIDATES_DC.values()]) == 1536
 
 
+@needs_inputs
 def test_pool_covers_every_plan_and_matches_the_dispatch(tmp_path):
     import pandas as pd
     from tpm_for_investment_planning.case_b import garver
@@ -47,6 +53,7 @@ def test_pool_covers_every_plan_and_matches_the_dispatch(tmp_path):
     assert np.allclose(frame[frame.config_index == 2].shed_ratio.to_numpy(), expected)
 
 
+@needs_inputs
 def test_rts24_saa_milp_matches_brute_force():
     import pytest
     pytest.importorskip("gurobipy")
