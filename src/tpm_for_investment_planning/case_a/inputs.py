@@ -125,6 +125,7 @@ def fit_demand() -> None:
     cooling_electric_kwh = COOLING_SHARE / (1.0 - COOLING_SHARE) * load.sum()
     cooling_rt = degree_hours * cooling_electric_kwh / (ELECTRIC_KW_PER_RT * degree_hours.sum())
     assert abs(cooling_rt.sum() * ELECTRIC_KW_PER_RT / (cooling_rt.sum() * ELECTRIC_KW_PER_RT + load.sum()) - COOLING_SHARE) < 1e-9
+    (DATA_DIR / "demand").mkdir(parents=True, exist_ok=True)
     artifact = fit_demand_model(
         {
             "dataset_id": f"legacy-average-home-cooling:{weather.dataset_id}:seed-{SEED}",

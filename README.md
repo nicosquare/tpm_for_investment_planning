@@ -30,11 +30,43 @@ uv sync --all-groups
 uv run pytest
 ```
 
-- **Gurobi.** The `gurobi` group installs `gurobipy` 13.0.2. The MILPs need a Gurobi license; academic licenses are
-  free.
-- **AC power flow.** The AC experiments solve an AC OPF in Pyomo (`acopf` group) with an Ipopt binary, for example
-  from conda-forge (`conda create -n ipopt -c conda-forge ipopt`). The binary is found through the `IPOPT` environment
-  variable, then `ipopt` on `PATH`, then `~/miniconda3/envs/ipopt/bin/ipopt`.
+Without a Gurobi license or Ipopt, `pytest` passes and skips the tests whose inputs are not downloaded yet.
+
+### What needs what
+
+| Step | Gurobi license | Ipopt | GPU |
+| --- | --- | --- | --- |
+| Rebuilding the tables and figures (`build.py`) | no | no | no |
+| Inputs, simulation pools, DC references | no | no | no |
+| TPM fits | no | no | recommended (at K = 1,000, a median of 21 s, 51 s and 8 min per fit on one GPU for GEP, Garver and RTS-24) |
+| MILPs: `solve.py`, `encoding_protocol.py`, `beyond_budget.py` | **full license** | no | no |
+| AC labels and AC references (`garver_ac/`, `rts24/ac/`) | no | **yes** | no |
+| Selection, scoring, margin, `results.py`, `scaling.py` | no | no | no |
+
+**Gurobi.** The `gurobi` group installs `gurobipy` 13.0.2, which we used. Without a license file, `gurobipy` runs under
+its bundled size-limited license. That is enough for the tests, but every MILP of the paper stops with
+`GurobiError: Model too large for size-limited license`. Academic licenses are free
+([gurobi.com/academia](https://www.gurobi.com/academia/academic-program-and-licenses/)) and must cover version 13:
+
+- a named-user license: run `grbgetkey <key>` (from a Gurobi install, on the university network), which writes
+  `~/gurobi.lic`;
+- or an academic Web License Service (WLS) license: download `gurobi.lic` from the Gurobi portal and save it as
+  `~/gurobi.lic`. It works on any machine, including clusters.
+
+For a license file elsewhere, set `GRB_LICENSE_FILE=/path/to/gurobi.lic`. To see which license Gurobi finds (the
+bundled one says "Restricted license"):
+
+```bash
+uv run python -c "import gurobipy; gurobipy.Model().optimize()"
+```
+
+**Ipopt.** The AC experiments solve an AC OPF in Pyomo (`acopf` group) with an Ipopt binary; we used Ipopt 3.14.19
+from conda-forge (`conda create -n ipopt -c conda-forge ipopt=3.14.19`). The binary is found through the `IPOPT`
+environment variable, then `ipopt` on `PATH`, then `~/miniconda3/envs/ipopt/bin/ipopt`. Without it, Pyomo stops with
+`Failed to set executable for solver ipopt`.
+
+**GPU.** The fits use CUDA when PyTorch finds a GPU and fall back to CPU otherwise. We used PyTorch 2.14.1 with CUDA 13.0
+on NVIDIA RTX A6000 cards.
 
 ## Reproducing the tables and figures (no solver, under a minute)
 
@@ -71,10 +103,33 @@ output already exists, so a stopped stage can be run again.
 
 | Input | Where it goes | How |
 | --- | --- | --- |
-| Abu Dhabi PVGIS TMY (GEP) | `data/weather/` | `uv run case-a weather` (fetches from PVGIS) |
-| Pecan Street Mueller household load (GEP), [doi:10.17632/5vvffh53r5.2](https://doi.org/10.17632/5vvffh53r5.2) | `data/external/pecan-muller/MullerLoadData.mat` | download, then `uv run case-a demand` |
+| Abu Dhabi PVGIS typical meteorological year (GEP) | `data/weather/abu_dhabi_pvgis_tmy.json` | copy `inputs/abu_dhabi_pvgis_tmy.json`, then `uv run case-a weather` |
+| Pecan Street Mueller household load (GEP) | `data/external/pecan-muller/MullerLoadData.mat` | download `MullerLoadData.mat` from [doi:10.17632/5vvffh53r5.2](https://doi.org/10.17632/5vvffh53r5.2) in a browser, then `uv run case-a demand` |
 | Husum hourly weather 2005-2023, PVGIS ERA5 (Garver, RTS-24) | `data/weather/husum_pvgis_hourly_2005_2023.json` | [PVGIS seriescalc](https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=54.4858&lon=9.0524&startyear=2005&endyear=2023&usehorizon=1&outputformat=json) |
-| German zonal load, OPSD time series 2020-10-06 (Garver, RTS-24) | `data/external/opsd/time_series_60min_singleindex.csv` | [Open Power System Data](https://data.open-power-system-data.org/time_series/2020-10-06/) |
+| German zonal load, OPSD time series 2020-10-06 (Garver, RTS-24) | `data/external/opsd/time_series_60min_singleindex.csv` | [Open Power System Data](https://data.open-power-system-data.org/time_series/2020-10-06/time_series_60min_singleindex.csv) |
+
+```bash
+mkdir -p data/weather data/external/pecan-muller data/external/opsd
+cp inputs/abu_dhabi_pvgis_tmy.json data/weather/
+curl -o data/weather/husum_pvgis_hourly_2005_2023.json \
+  "https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=54.4858&lon=9.0524&startyear=2005&endyear=2023&usehorizon=1&outputformat=json"
+curl -o data/external/opsd/time_series_60min_singleindex.csv \
+  https://data.open-power-system-data.org/time_series/2020-10-06/time_series_60min_singleindex.csv
+# MullerLoadData.mat: browser download from the Mendeley dataset above
+uv run case-a weather && uv run case-a demand
+sha256sum data/weather/*.json data/external/*/*      # compare with the list below
+```
+
+The Abu Dhabi typical year ships with the repository because PVGIS has since changed how it picks the typical months:
+fetching it again today returns a different year. With the shipped file, `case-a weather` and `case-a demand` reproduce
+the paper's weather and demand models exactly. SHA-256 of the files we used:
+
+```
+5aa4cff338fe6490ee67fc3ffdd6e4545bf439bc0f0943866b7c9d486856f81d  abu_dhabi_pvgis_tmy.json
+2a125c8e69e3b037ee54b6a71ffa480323c50e18e482c7fda193ece56a895d46  husum_pvgis_hourly_2005_2023.json
+6a7f2bc571314cbf9c321cc03437691cd4be95c3a6f075e60ff99e8035c704c8  time_series_60min_singleindex.csv
+533ed4c6cfe3bd907b5ea2ef479fb717c280646b92b9bef2ffa2c2b52c3fa64b  MullerLoadData.mat
+```
 
 The RTS-24 network is PYPOWER's `case24_ieee_rts`, and the Garver network is in `case_b.garver`.
 
@@ -108,6 +163,11 @@ every SAA solve that plain and conservative SAA need, about 12,500 solves in all
 3,600 s limit and 8 threads, one thread per physical core; the paper used AMD EPYC 7742 nodes. Workers on any
 number of machines share the queue through lock files. Only workers started with `big` take the RTS-24 SAA trials with
 K ≥ 200, which need 14+ GB of memory each.
+
+The simulations, references and fits are seeded: a refit on the same pools returns the paper's fit byte for byte
+(checked on a GPU). A MILP solved to optimality within the hour reaches the same optimal cost on any machine. Where a
+solve stops at the one-hour limit, the incumbent depends on the machine's speed, so the time-limited cells of Table II and Table VI are
+tied to the hardware above.
 
 ### 4. Selection and scoring
 

@@ -2,11 +2,16 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from tpm_for_investment_planning.case_b import g2, garver
+from tpm_for_investment_planning.case_b import demand, g2, garver, inputs
 from tpm_for_investment_planning.case_b.model import day_hours
 
+needs_inputs = pytest.mark.skipif(not (demand.OPSD.exists() and inputs.HOURLY.exists()),
+                                  reason="needs the OPSD load and Husum weather files in data/")
 
+
+@needs_inputs
 def test_direct_lp_matches_the_pypsa_dispatch():
     dates, cf, loads = day_hours(10, 0)
     rng = np.random.default_rng(3)
@@ -23,6 +28,7 @@ def test_direct_lp_matches_the_pypsa_dispatch():
     assert np.isclose(ratio[0], 0.0124495, atol=1e-6)  # PyPSA's value
 
 
+@needs_inputs
 def test_sampled_pool_is_reproducible_and_follows_the_design(tmp_path):
     candidates = garver.INSTANCES["g2-8"]
     draws = g2.sample_plans(candidates, 4000, np.random.default_rng(0))
@@ -41,6 +47,7 @@ def test_panel_plans_are_distinct():
     assert len(plans) == 50 and len({tuple(p.values()) for p in plans}) == 50
 
 
+@needs_inputs
 def test_truth_screens_then_refines_only_plans_near_eps(tmp_path, monkeypatch):
     import concurrent.futures
 
